@@ -403,6 +403,13 @@ function sameOrigin(req) {
   } catch { return false; }
 }
 
+// An AbortSignal that fires when the client disconnects before we answer (res 'close' without a finished response).
+function whenGone(res) {
+  const c = new AbortController();
+  res.on('close', () => { if (!res.writableFinished) c.abort(); });
+  return c.signal;
+}
+
 // ---------- API ----------
 async function api(req, res, url) {
   const ip = clientIp(req);
@@ -731,8 +738,9 @@ async function api(req, res, url) {
     const id = parts[4];
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return sendJson(res, 400, { error: 'invalid album id' });
     try {
-      return sendJson(res, 200, { songs: (await musicBrainz.albumTracks(id)).slice(0, 5) });
+      return sendJson(res, 200, { songs: (await musicBrainz.albumTracks(id, { signal: whenGone(res) })).slice(0, 5) });
     } catch (e) {
+      if (res.destroyed || res.writableEnded) return;
       L.warn('musicbrainz.album_failed', { message: String(e && e.message || e).slice(0, 100) });
       return sendJson(res, 503, { error: 'MusicBrainz album tracks are unavailable right now' });
     }
@@ -754,7 +762,8 @@ async function api(req, res, url) {
       return sendJson(res, 200, { ...result, albums: [], lookupUnavailable: true });
     }
     try {
-      const external = await musicBrainz.search(query, combined ? artist : '');
+      // whenGone: a guest who kept typing has dropped this request, so its MusicBrainz work is cancelled before it spends a slot.
+      const external = await musicBrainz.search(query, combined ? artist : '', { signal: whenGone(res) });
       const artists = new Map(result.artists.map((item) => [Engine.normKey(item.name), item]));
       for (const item of external.artists) if (!artists.has(Engine.normKey(item.name))) artists.set(Engine.normKey(item.name), item);
       const songs = new Map(result.songs.map((song) => [Engine.songKey(song.title, song.artist), song]));
@@ -770,6 +779,7 @@ async function api(req, res, url) {
         albums: [...albums.values()].slice(0, 8),
       });
     } catch (e) {
+      if (res.destroyed || res.writableEnded) return; // the browser has gone; nobody to answer
       L.warn('musicbrainz.search_failed', { message: String(e && e.message || e).slice(0, 100) });
       return sendJson(res, 200, { ...result, albums: [], lookupUnavailable: true });
     }

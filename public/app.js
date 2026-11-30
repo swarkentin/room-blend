@@ -23,7 +23,7 @@
   function songAutocomplete(code, titleInput, artistInput, status, headers, onSelect) {
     var results = h('div', { class: 'song-suggestions', role: 'list', 'aria-label': 'Matching songs' });
     artistInput.insertAdjacentElement('afterend', results);
-    var timer = null, sequence = 0;
+    var timer = null, sequence = 0, live = searchCanceller();
     function clear() { results.replaceChildren(); results.hidden = true; }
     async function search() {
       var title = titleInput.value.trim(), artist = artistInput.value.trim(), q = title || artist, mine = ++sequence;
@@ -34,7 +34,7 @@
       if (title) params.set('title', title);
       if (artist) params.set('artist', artist);
       var response;
-      try { response = await http('GET', '/api/rooms/' + code + '/search?' + params.toString(), null, headers || {}); }
+      try { response = await http('GET', '/api/rooms/' + code + '/search?' + params.toString(), null, headers || {}, false, live.next()); }
       catch (e) { if (mine === sequence) status.textContent = 'Song suggestions are unavailable. You can still enter the song yourself.'; return; }
       if (mine !== sequence) return;
       var songs = response.ok && response.data && Array.isArray(response.data.songs) ? response.data.songs : [];
@@ -63,6 +63,7 @@
     function changed() {
       clearTimeout(timer);
       sequence++;
+      live.cancel();
       clear();
       timer = setTimeout(search, 700);
     }
@@ -163,10 +164,19 @@
     if (!genres.length && !artists.length && !songs.length) return; // never replace a good profile with an empty one
     lsSet('rb-prefs', JSON.stringify({ genres: genres, artists: artists, songs: songs, lookupGenres: true }));
   }
-  async function http(method, url, body, headers, keepalive) {
-    var r = await fetch(url, { keepalive: !!keepalive, method: method, headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, headers || {}), body: body ? JSON.stringify(body) : undefined });
+  async function http(method, url, body, headers, keepalive, signal) {
+    var r = await fetch(url, { keepalive: !!keepalive, signal: signal, method: method, headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, headers || {}), body: body ? JSON.stringify(body) : undefined });
     var data = null; try { data = await r.json(); } catch (e) { /* none */ }
     return { ok: r.ok, status: r.status, data: data };
+  }
+  // One live search per box: starting a new one (or typing again) aborts the last, so the server drops its MusicBrainz work
+  // instead of spending a rate-limited slot on an answer nobody will read.
+  function searchCanceller() {
+    var c = null;
+    return {
+      cancel: function () { if (c) c.abort(); c = null; },
+      next: function () { if (c) c.abort(); c = typeof AbortController === 'function' ? new AbortController() : null; return c ? c.signal : undefined; },
+    };
   }
   function copy(text, el) {
     function fb() { el.textContent = 'Select and copy it'; }
@@ -646,7 +656,7 @@
       $(p[0]).addEventListener('change', function () { var o = {}; o[p[1]] = Number($(p[0]).value); post('fights', o); });
     });
     $('duel-cancel').addEventListener('click', function () { post('fights', { cancel: true }); });
-    var blockMode = 'artist', blockSelection = null, blockTimer = null, blockSequence = 0;
+    var blockMode = 'artist', blockSelection = null, blockTimer = null, blockSequence = 0, blockLive = searchCanceller();
     function clearBlockSelection() { blockSelection = null; $('block-selection').hidden = true; }
     function setBlockMode(mode) {
       clearTimeout(blockTimer); blockSequence++; blockMode = mode; clearBlockSelection(); $('block-search-input').value = ''; $('block-search-results').replaceChildren(); $('block-search-results').hidden = true;
@@ -659,14 +669,14 @@
     $('block-mode-artist').addEventListener('click', function () { setBlockMode('artist'); });
     $('block-mode-song').addEventListener('click', function () { setBlockMode('song'); });
     $('block-search-input').addEventListener('input', function () {
-      clearTimeout(blockTimer); var query = this.value.trim(), mine = ++blockSequence; clearBlockSelection();
+      clearTimeout(blockTimer); blockLive.cancel(); var query = this.value.trim(), mine = ++blockSequence; clearBlockSelection();
       $('block-search-results').replaceChildren(); $('block-search-results').hidden = true;
       if (query.length < 3) { $('block-search-status').textContent = 'Type at least 3 characters to search.'; return; }
       $('block-search-status').textContent = 'Searching…';
       blockTimer = setTimeout(async function () {
         var mode = blockMode, params = new URLSearchParams(); if (mode === 'artist') params.set('q', query); else params.set('title', query);
         var response;
-        try { response = await http('GET', '/api/rooms/' + code + '/search?' + params.toString(), null, H); }
+        try { response = await http('GET', '/api/rooms/' + code + '/search?' + params.toString(), null, H, false, blockLive.next()); }
         catch (e) { if (mine === blockSequence) $('block-search-status').textContent = 'Search is temporarily unavailable. Try again.'; return; }
         if (mine !== blockSequence) return;
         var items = response.ok && response.data ? (mode === 'artist' ? response.data.artists : response.data.songs) || [] : [];
@@ -1356,9 +1366,10 @@
       var results = h('div', { id: 'gv-results', 'aria-live': 'polite' });
       var chosen = h('div', { class: 'chips', id: 'gv-chosen' });
       var msg = h('p', { class: 'hint search-status', id: 'gv-picks-msg', role: 'status' });
-      var timer = null, seq = 0, last = null;
+      var timer = null, seq = 0, last = null, live = searchCanceller();
       input.addEventListener('input', function () {
         clearTimeout(timer);
+        live.cancel();
         var q = input.value.trim(), mine = ++seq;
         last = null; results.replaceChildren(); results.setAttribute('aria-busy', 'false');
         msg.classList.remove('is-loading'); msg.textContent = '';
@@ -1372,7 +1383,7 @@
         var q = input.value.trim();
         if (q.length < 2 || mine !== seq) return;
         var r;
-        try { r = await http('GET', '/api/rooms/' + code + '/search?q=' + encodeURIComponent(q), null, reg ? auth() : {}); }
+        try { r = await http('GET', '/api/rooms/' + code + '/search?q=' + encodeURIComponent(q), null, reg ? auth() : {}, false, live.next()); }
         catch (e) {
           if (mine === seq) {
             results.setAttribute('aria-busy', 'false');
