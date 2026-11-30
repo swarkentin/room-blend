@@ -70,7 +70,8 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
   await new Promise((r) => fake.listen(SP_PORT, '127.0.0.1', r));
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, {
     PORT: APP_PORT, SPOTIFY_CLIENT_ID: OWN ? '' : 'fakeid', DATA_DIR: require('os').tmpdir() + '/rb-e2e-' + Date.now(),
-    SPOTIFY_API_BASE: SP + '/v1', SPOTIFY_ACCOUNTS_BASE: SP, SPOTIFY_SDK_URL: SP + '/spotify-player.js' }), stdio: ['ignore', 'ignore', 'inherit'] });
+    SPOTIFY_API_BASE: SP + '/v1', SPOTIFY_ACCOUNTS_BASE: SP, SPOTIFY_SDK_URL: SP + '/spotify-player.js',
+    MUSICBRAINZ_SEARCH_DISABLED: '1' }), stdio: ['ignore', 'ignore', 'inherit'] }); // no live Deezer or MusicBrainz: searches here are the room's own, or mocked
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
 
   const browser = await chromium.launch();
