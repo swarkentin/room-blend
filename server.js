@@ -1071,4 +1071,4 @@ if (require.main === module) {
 // Test hooks: forget everything in memory and load again from the store, as a restart would.
 async function restartForTest() { rooms.clear(); written.clear(); checkpointed.clear(); dbReady = false; return startDb(); }
 function setAuthForTest(a) { auth = a; CLIENT_CONFIG.auth = !!a.enabled; }
-module.exports = { server, rooms, CLIENT_CONFIG, musicBrainz, store, flushRooms, startDb, restartForTest, setAuthForTest };
+module.exports = { server, rooms, CLIENT_CONFIG, musicBrainz, deezer, store, flushRooms, startDb, restartForTest, setAuthForTest };
