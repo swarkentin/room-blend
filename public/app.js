@@ -23,7 +23,7 @@
   function songAutocomplete(code, titleInput, artistInput, status, headers, onSelect) {
     var results = h('div', { class: 'song-suggestions', role: 'list', 'aria-label': 'Matching songs' });
     artistInput.insertAdjacentElement('afterend', results);
-    var timer = null, sequence = 0, live = searchCanceller();
+    var timer = null, sequence = 0, live = searchBox();
     function clear() { results.replaceChildren(); results.hidden = true; }
     async function search() {
       var title = titleInput.value.trim(), artist = artistInput.value.trim(), q = title || artist, mine = ++sequence;
@@ -34,12 +34,12 @@
       if (title) params.set('title', title);
       if (artist) params.set('artist', artist);
       var response;
-      try { response = await http('GET', '/api/rooms/' + code + '/search?' + params.toString(), null, headers || {}, false, live.next()); }
+      try { response = await live.get('/api/rooms/' + code + '/search?' + params.toString(), headers); }
       catch (e) { if (mine === sequence) status.textContent = 'Song suggestions are unavailable. You can still enter the song yourself.'; return; }
       if (mine !== sequence) return;
       var songs = response.ok && response.data && Array.isArray(response.data.songs) ? response.data.songs : [];
       if (!songs.length) {
-        status.textContent = response.data && response.data.lookupUnavailable ? 'MusicBrainz is unavailable. You can still enter the song yourself.' : 'No matching songs found. You can still enter the song yourself.';
+        status.textContent = response.data && response.data.lookupUnavailable ? 'Song search is unavailable right now. You can still enter the song yourself.' : 'No matching songs found. You can still enter the song yourself.';
         return;
       }
       results.hidden = false;
@@ -47,7 +47,7 @@
         var button = h('button', { type: 'button', class: 'song-suggestion', role: 'listitem' }, [
           h('strong', { text: song.title }),
           h('span', { text: song.artist }),
-          song.source === 'musicbrainz' ? h('small', { text: 'MusicBrainz' }) : null,
+          sourceName(song) ? h('small', { text: sourceName(song) }) : null,
         ]);
         button.addEventListener('click', function () {
           titleInput.value = song.title;
@@ -69,8 +69,8 @@
     }
     titleInput.addEventListener('input', changed);
     artistInput.addEventListener('input', changed);
-    titleInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sequence++; clearTimeout(timer); clear(); } });
-    artistInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sequence++; clearTimeout(timer); clear(); } });
+    titleInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sequence++; clearTimeout(timer); live.cancel(); clear(); } });
+    artistInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sequence++; clearTimeout(timer); live.cancel(); clear(); } });
     return results;
   }
   function pct(v) { return Math.round(v * 100); }
@@ -169,14 +169,31 @@
     var data = null; try { data = await r.json(); } catch (e) { /* none */ }
     return { ok: r.ok, status: r.status, data: data };
   }
-  // One live search per box: starting a new one (or typing again) aborts the last, so the server drops its MusicBrainz work
-  // instead of spending a rate-limited slot on an answer nobody will read.
-  function searchCanceller() {
+  // Where an outside search result came from, for its small label. Null for the room's own music.
+  function sourceName(x) { return x && x.source === 'deezer' ? 'Deezer' : x && x.source === 'musicbrainz' ? 'MusicBrainz' : null; }
+  // Room searches, shared by every search box on the page. Each box waits until typing pauses before calling get(); on top of that:
+  // - one live search per box: a new one (or cancel(), on typing again or Escape) aborts the last, and the server then drops its
+  //   outside requests instead of spending them on an answer nobody will read;
+  // - answers are remembered for five minutes, so going back to an earlier query (deleting a letter, a trailing space) sends nothing.
+  var searchMemo = new Map(), SEARCH_MEMO_MS = 5 * 60 * 1000, SEARCH_MEMO_MAX = 60;
+  function searchBox() {
     var c = null;
-    return {
-      cancel: function () { if (c) c.abort(); c = null; },
-      next: function () { if (c) c.abort(); c = typeof AbortController === 'function' ? new AbortController() : null; return c ? c.signal : undefined; },
-    };
+    function cancel() { if (c) c.abort(); c = null; }
+    async function get(url, headers) {
+      var hit = searchMemo.get(url);
+      if (hit && Date.now() - hit.at < SEARCH_MEMO_MS) { cancel(); return hit.r; }
+      cancel();
+      var mine = c = typeof AbortController === 'function' ? new AbortController() : null;
+      var r = await http('GET', url, null, headers || {}, false, mine ? mine.signal : undefined);
+      if (c === mine) c = null;
+      // Keep only complete answers: a partial one (outside search unavailable) should be asked again next time.
+      if (r.ok && r.data && !r.data.lookupUnavailable) {
+        searchMemo.delete(url); searchMemo.set(url, { at: Date.now(), r: r });
+        if (searchMemo.size > SEARCH_MEMO_MAX) searchMemo.delete(searchMemo.keys().next().value);
+      }
+      return r;
+    }
+    return { cancel: cancel, get: get };
   }
   function copy(text, el) {
     function fb() { el.textContent = 'Select and copy it'; }
@@ -656,10 +673,10 @@
       $(p[0]).addEventListener('change', function () { var o = {}; o[p[1]] = Number($(p[0]).value); post('fights', o); });
     });
     $('duel-cancel').addEventListener('click', function () { post('fights', { cancel: true }); });
-    var blockMode = 'artist', blockSelection = null, blockTimer = null, blockSequence = 0, blockLive = searchCanceller();
+    var blockMode = 'artist', blockSelection = null, blockTimer = null, blockSequence = 0, blockLive = searchBox();
     function clearBlockSelection() { blockSelection = null; $('block-selection').hidden = true; }
     function setBlockMode(mode) {
-      clearTimeout(blockTimer); blockSequence++; blockMode = mode; clearBlockSelection(); $('block-search-input').value = ''; $('block-search-results').replaceChildren(); $('block-search-results').hidden = true;
+      clearTimeout(blockTimer); blockLive.cancel(); blockSequence++; blockMode = mode; clearBlockSelection(); $('block-search-input').value = ''; $('block-search-results').replaceChildren(); $('block-search-results').hidden = true;
       $('block-search-status').textContent = mode === 'artist' ? 'Search and select the artist you want to exclude.' : 'Search and select the exact song you want to exclude.';
       $('block-search-label').textContent = mode === 'artist' ? 'Search for an artist' : 'Search for a song';
       $('block-search-input').placeholder = mode === 'artist' ? 'Start typing an artist name…' : 'Start typing a song title…';
@@ -676,7 +693,7 @@
       blockTimer = setTimeout(async function () {
         var mode = blockMode, params = new URLSearchParams(); if (mode === 'artist') params.set('q', query); else params.set('title', query);
         var response;
-        try { response = await http('GET', '/api/rooms/' + code + '/search?' + params.toString(), null, H, false, blockLive.next()); }
+        try { response = await blockLive.get('/api/rooms/' + code + '/search?' + params.toString(), H); }
         catch (e) { if (mine === blockSequence) $('block-search-status').textContent = 'Search is temporarily unavailable. Try again.'; return; }
         if (mine !== blockSequence) return;
         var items = response.ok && response.data ? (mode === 'artist' ? response.data.artists : response.data.songs) || [] : [];
@@ -685,8 +702,8 @@
         items.slice(0, 8).forEach(function (item) {
           var artistMode = mode === 'artist';
           var button = h('button', { type: 'button', class: 'song-suggestion', role: 'option' }, artistMode
-            ? [h('strong', { text: item.name }), h('span', { text: item.disambiguation || item.type || 'Artist' }), item.source === 'musicbrainz' ? h('small', { text: 'MusicBrainz' }) : null]
-            : [h('strong', { text: item.title }), h('span', { text: item.artist }), item.source === 'musicbrainz' ? h('small', { text: 'MusicBrainz' }) : null]);
+            ? [h('strong', { text: item.name }), h('span', { text: item.disambiguation || item.type || 'Artist' }), sourceName(item) ? h('small', { text: sourceName(item) }) : null]
+            : [h('strong', { text: item.title }), h('span', { text: item.artist }), sourceName(item) ? h('small', { text: sourceName(item) }) : null]);
           button.addEventListener('click', function () {
             blockSelection = artistMode ? { type: 'artist', artist: item.name } : { type: 'song', title: item.title, artist: item.artist };
             results.hidden = true; results.replaceChildren();
@@ -699,7 +716,7 @@
         $('block-search-status').textContent = 'Choose the correct match from the results.';
       }, 650);
     });
-    $('block-search-input').addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearTimeout(blockTimer); blockSequence++; $('block-search-results').hidden = true; clearBlockSelection(); } });
+    $('block-search-input').addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearTimeout(blockTimer); blockLive.cancel(); blockSequence++; $('block-search-results').hidden = true; clearBlockSelection(); } });
     $('block-confirm').addEventListener('click', async function () {
       if (!blockSelection) return;
       var selected = blockSelection, result = await post('blocks', selected);
@@ -1366,7 +1383,7 @@
       var results = h('div', { id: 'gv-results', 'aria-live': 'polite' });
       var chosen = h('div', { class: 'chips', id: 'gv-chosen' });
       var msg = h('p', { class: 'hint search-status', id: 'gv-picks-msg', role: 'status' });
-      var timer = null, seq = 0, last = null, live = searchCanceller();
+      var timer = null, seq = 0, last = null, live = searchBox();
       input.addEventListener('input', function () {
         clearTimeout(timer);
         live.cancel();
@@ -1376,14 +1393,14 @@
         if (q.length < 2) return;
         results.setAttribute('aria-busy', 'true');
         msg.classList.add('is-loading');
-        msg.textContent = 'Searching the room and MusicBrainz. This may take a few seconds.';
+        msg.textContent = 'Searching the room and online…';
         timer = setTimeout(function () { run(mine); }, 700);
       });
       async function run(mine) {
         var q = input.value.trim();
         if (q.length < 2 || mine !== seq) return;
         var r;
-        try { r = await http('GET', '/api/rooms/' + code + '/search?q=' + encodeURIComponent(q), null, reg ? auth() : {}, false, live.next()); }
+        try { r = await live.get('/api/rooms/' + code + '/search?q=' + encodeURIComponent(q), reg ? auth() : {}); }
         catch (e) {
           if (mine === seq) {
             results.setAttribute('aria-busy', 'false');
@@ -1404,27 +1421,27 @@
         var typed = input.value.trim().replace(/\s+/g, ' ');
         var haveA = holder.artists.map(function (x) { return x.toLowerCase(); }), haveS = holder.songs.map(songKeyOf);
         var canTyped = !a.length && !t.length && !albums.length && typed.length >= 2 && holder.artists.length < MAX_ARTISTS && haveA.indexOf(typed.toLowerCase()) < 0;
-        msg.textContent = last.lookupUnavailable ? 'MusicBrainz search is unavailable; showing matches from the room.' : '';
+        msg.textContent = last.lookupUnavailable ? 'Online search is unavailable; showing matches from the room.' : '';
         if (!a.length && !t.length && !albums.length) {
-          msg.textContent += (msg.textContent ? ' ' : '') + 'Nothing in the room or MusicBrainz matches.';
+          msg.textContent += (msg.textContent ? ' ' : '') + 'Nothing in the room or online matches.';
           if (canTyped) msg.textContent += ' You can still add this name as an artist.';
         }
         if (canTyped) results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname', text: typed }), h('button', { class: 'btn small', type: 'button', id: 'gv-add-typed', text: 'Add artist', onclick: function () { addArtist(typed); } })]));
         a.forEach(function (x) {
           var on = haveA.indexOf(x.name.toLowerCase()) >= 0;
-          results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname', text: x.name }), h('span', { class: 'hint', text: x.source === 'musicbrainz' ? 'MusicBrainz artist' : x.songs + (x.songs === 1 ? ' song here' : ' songs here') }),
+          results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname', text: x.name }), h('span', { class: 'hint', text: sourceName(x) ? sourceName(x) + ' artist' : x.songs + (x.songs === 1 ? ' song here' : ' songs here') }),
             h('button', { class: 'btn small', type: 'button', text: on ? 'Added' : 'Add artist', disabled: on || holder.artists.length >= MAX_ARTISTS ? 'disabled' : null, onclick: function () { addArtist(x.name); } })]));
         });
         t.forEach(function (x) {
           var on = haveS.indexOf(songKeyOf(x)) >= 0;
-          results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist })]), x.source === 'musicbrainz' ? h('span', { class: 'hint', text: 'MusicBrainz song' }) : null,
+          results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist })]), sourceName(x) ? h('span', { class: 'hint', text: sourceName(x) + ' song' }) : null,
             h('button', { class: 'btn small', type: 'button', text: on ? 'Added' : 'Add song', disabled: on || holder.songs.length >= MAX_SONGS ? 'disabled' : null, onclick: function () { addSong(x); } })]));
         });
         albums.forEach(function (x) {
           var roomLeft = holder.songs.length < MAX_SONGS;
           results.appendChild(h('div', { class: 'rrow' }, [
             h('span', { class: 'rname' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist })]),
-            h('span', { class: 'hint', text: 'MusicBrainz album' }),
+            h('span', { class: 'hint', text: (/^dz:/.test(String(x.id)) ? 'Deezer' : 'MusicBrainz') + ' album' }),
             h('button', { class: 'btn small', type: 'button', text: roomLeft ? 'Add album tracks' : 'Song limit reached', disabled: !roomLeft ? 'disabled' : null, onclick: function (event) { addAlbum(x, event.currentTarget); } }),
           ]));
         });

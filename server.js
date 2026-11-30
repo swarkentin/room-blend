@@ -16,7 +16,8 @@
 //   DATA_DIR             where room identities are kept across restarts when there is no database (default ./data)
 //   SESSION_SECRET       signs the receipts a host's browser uses to restore its room after a restart (set it on Render)
 //   RESTORE_DAYS         how long after the host last opened a room it can still be restored (default 30)
-//   MUSICBRAINZ_SEARCH_DISABLED=1 to keep artist/song searches local (offline or test use)
+//   MUSICBRAINZ_SEARCH_DISABLED=1 to keep artist/song searches local, with no Deezer or MusicBrainz (offline or test use)
+//   SEARCH_PROVIDER=musicbrainz to search MusicBrainz instead of Deezer (default deezer; MusicBrainz is the fallback either way)
 //   LOG_LEVEL            debug, info (default), warn, error or silent. JSON lines; info to stdout, warn and error to stderr
 //   STATUS_KEY           secret for GET /status?key=... (counts, timings, memory). Without it /status answers only on this machine
 const http = require('node:http');
@@ -27,6 +28,7 @@ const Engine = require('./lib/engine');
 const { Room, rid } = require('./lib/room');
 const L = require('./lib/log');
 const { createClient } = require('./lib/musicbrainz');
+const Deezer = require('./lib/deezer');
 const Restore = require('./lib/restore');
 const { createStore } = require('./lib/store');
 const Recap = require('./lib/recap');
@@ -106,6 +108,23 @@ const remoteViewOf = (room) => Object.assign(room.hostView(), { owned: true });
 const rooms = new Map();
 const subs = new Map(); // code -> Set of {res, role, guestId}
 const musicBrainz = createClient();
+const deezer = Deezer.createClient();
+// Who answers room searches, in order: the first that answers wins. Deezer ranks by popularity and allows ~10 requests a second;
+// MusicBrainz allows 1, so it is kept for genres and years and only searched when Deezer cannot answer.
+const SEARCHERS = (process.env.SEARCH_PROVIDER === 'musicbrainz' ? [['musicbrainz', musicBrainz]] : [['deezer', deezer], ['musicbrainz', musicBrainz]]);
+/** @param {string} query @param {string} artist @param {AbortSignal} signal */
+async function searchExternal(query, artist, signal) {
+  let last;
+  for (const [name, client] of SEARCHERS) {
+    try { return await client.search(query, artist, { signal }); }
+    catch (e) {
+      if (signal.aborted) throw e;
+      last = e;
+      L.warn(name + '.search_failed', { message: String(e && e.message || e).slice(0, 100) });
+    }
+  }
+  throw last;
+}
 const artistLookups = new Set();
 
 // ---------- persistence ----------
@@ -736,13 +755,16 @@ async function api(req, res, url) {
   // room code, because the join page uses it before the guest exists; the per-visitor request limit above still applies.
   if (parts[2] === 'search' && parts[3] === 'album' && parts.length === 5 && m === 'GET') {
     const id = parts[4];
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return sendJson(res, 400, { error: 'invalid album id' });
+    // A MusicBrainz release-group id, or "dz:<number>" for a Deezer album.
+    const fromDeezer = /^dz:\d{1,15}$/.test(id);
+    if (!fromDeezer && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return sendJson(res, 400, { error: 'invalid album id' });
     try {
-      return sendJson(res, 200, { songs: (await musicBrainz.albumTracks(id, { signal: whenGone(res) })).slice(0, 5) });
+      const songs = await (fromDeezer ? deezer : musicBrainz).albumTracks(id, { signal: whenGone(res) });
+      return sendJson(res, 200, { songs: songs.slice(0, 5) });
     } catch (e) {
       if (res.destroyed || res.writableEnded) return;
-      L.warn('musicbrainz.album_failed', { message: String(e && e.message || e).slice(0, 100) });
-      return sendJson(res, 503, { error: 'MusicBrainz album tracks are unavailable right now' });
+      L.warn((fromDeezer ? 'deezer' : 'musicbrainz') + '.album_failed', { message: String(e && e.message || e).slice(0, 100) });
+      return sendJson(res, 503, { error: 'Album tracks are unavailable right now' });
     }
   }
   if (parts[2] === 'search' && parts.length === 3 && m === 'GET') {
@@ -755,15 +777,15 @@ async function api(req, res, url) {
     const result = room.search(combined ? title + ' ' + artist : query);
     const matchesBoth = (song) => (!title || Engine.normKey(song.title).includes(Engine.normKey(title))) &&
       (!artist || Engine.normKey(song.artist).includes(Engine.normKey(artist)));
-    // Two-character searches can still find local catalogue entries, but are too broad to spend MusicBrainz requests on.
+    // Two-character searches can still find local catalogue entries, but are too broad to spend outside requests on.
     if (Engine.normKey(query).length < 3) return sendJson(res, 200, { ...result, albums: [] });
     if (combined) result.songs = result.songs.filter(matchesBoth);
     if (process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') {
       return sendJson(res, 200, { ...result, albums: [], lookupUnavailable: true });
     }
     try {
-      // whenGone: a guest who kept typing has dropped this request, so its MusicBrainz work is cancelled before it spends a slot.
-      const external = await musicBrainz.search(query, combined ? artist : '', { signal: whenGone(res) });
+      // whenGone: a guest who kept typing has dropped this request, so its outside requests are cancelled before they are sent.
+      const external = await searchExternal(query, combined ? artist : '', whenGone(res));
       const artists = new Map(result.artists.map((item) => [Engine.normKey(item.name), item]));
       for (const item of external.artists) if (!artists.has(Engine.normKey(item.name))) artists.set(Engine.normKey(item.name), item);
       const songs = new Map(result.songs.map((song) => [Engine.songKey(song.title, song.artist), song]));
@@ -780,7 +802,6 @@ async function api(req, res, url) {
       });
     } catch (e) {
       if (res.destroyed || res.writableEnded) return; // the browser has gone; nobody to answer
-      L.warn('musicbrainz.search_failed', { message: String(e && e.message || e).slice(0, 100) });
       return sendJson(res, 200, { ...result, albums: [], lookupUnavailable: true });
     }
   }
@@ -1050,4 +1071,4 @@ if (require.main === module) {
 // Test hooks: forget everything in memory and load again from the store, as a restart would.
 async function restartForTest() { rooms.clear(); written.clear(); checkpointed.clear(); dbReady = false; return startDb(); }
 function setAuthForTest(a) { auth = a; CLIENT_CONFIG.auth = !!a.enabled; }
-module.exports = { server, rooms, CLIENT_CONFIG, musicBrainz, store, flushRooms, startDb, restartForTest, setAuthForTest };
+module.exports = { server, rooms, CLIENT_CONFIG, musicBrainz, deezer, store, flushRooms, startDb, restartForTest, setAuthForTest };

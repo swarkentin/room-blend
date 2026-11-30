@@ -2,7 +2,7 @@
 // Artist and song picks over the API: stored, limited, private to the guest, searchable from the room's own songs.
 const http = require('http');
 const assert = require('assert');
-const { server, musicBrainz } = require('../server.js');
+const { server, musicBrainz, deezer } = require('../server.js');
 let base, n = 0;
 const ok = (s) => { n++; console.log('  ok  ' + s); };
 const req = (method, path, body, headers = {}) => new Promise((resolve, reject) => {
@@ -19,6 +19,15 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
 });
 
 (async () => {
+  // Deezer answers room searches first; MusicBrainz is asked only when Deezer fails. Neither is reached for real here.
+  let deezerDown = false;
+  deezer.search = async (q) => {
+    if (deezerDown) throw new Error('Deezer returned HTTP 503');
+    return q.toLowerCase() === 'tool'
+      ? { artists: [{ name: 'TOOL', songs: 0, source: 'deezer' }], songs: [{ title: 'Schism', artist: 'TOOL', source: 'deezer' }], albums: [{ id: 'dz:302127', title: 'Lateralus', artist: 'TOOL' }] }
+      : { artists: [], songs: [], albums: [] };
+  };
+  deezer.albumTracks = async (id) => (id === 'dz:302127' ? [{ title: 'The Grudge', artist: 'TOOL' }, { title: 'Schism', artist: 'TOOL' }] : []);
   musicBrainz.search = async (q) => q.toLowerCase() === 'tool'
     ? {
       artists: [{ name: 'Tool', songs: 0, source: 'musicbrainz' }],
@@ -66,6 +75,15 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   const t = (await req('GET', `/api/rooms/${mk.code}/search?q=${encodeURIComponent('so what')}`, null, gH(b))).json;
   assert.ok(t.songs.some((s) => /so what/i.test(s.title)) && t.songs.length <= 8 && t.artists.length <= 8);
   ok("search finds artists and songs in the room's own music, by part of a name, up to 8 each");
+  const viaDeezer = (await req('GET', `/api/rooms/${mk.code}/search?q=tool`)).json;
+  assert.ok(viaDeezer.artists.some((x) => x.name === 'TOOL' && x.source === 'deezer'));
+  assert.ok(viaDeezer.songs.some((x) => x.title === 'Schism' && x.source === 'deezer') && !viaDeezer.songs.some((x) => x.source === 'musicbrainz'));
+  assert.ok(viaDeezer.albums.some((x) => x.id === 'dz:302127'));
+  const dzAlbum = await req('GET', `/api/rooms/${mk.code}/search/album/dz:302127`);
+  assert.strictEqual(dzAlbum.status, 200); assert.deepStrictEqual(dzAlbum.json.songs.map((s) => s.title), ['The Grudge', 'Schism']);
+  assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/album/dz:abc`)).status, 400);
+  ok('search asks Deezer first: its artists, songs and albums, and a Deezer album returns its tracks');
+  deezerDown = true;
   const external = await req('GET', `/api/rooms/${mk.code}/search?q=tool`);
   assert.ok(external.json.artists.some((x) => x.name === 'Tool' && x.source === 'musicbrainz'));
   assert.ok(external.json.songs.some((x) => x.title === 'Schism' && x.source === 'musicbrainz'));
@@ -73,7 +91,8 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   const album = await req('GET', `/api/rooms/${mk.code}/search/album/12345678-1234-1234-1234-123456789abc`);
   assert.strictEqual(album.status, 200); assert.strictEqual(album.json.songs.length, 5);
   assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/album/not-an-id`)).status, 400);
-  ok('search also includes MusicBrainz artists, recordings and albums; album selections return tracklists');
+  ok('when Deezer fails, search falls back to MusicBrainz artists, recordings and albums; album selections return tracklists');
+  deezerDown = false;
   for (const bad of ['', ' ', 'a', '%%%', 'x'.repeat(500)]) { const r = await req('GET', `/api/rooms/${mk.code}/search?q=${encodeURIComponent(bad)}`, null, gH(b)); assert.strictEqual(r.status, 200); assert.ok(r.json.artists.length <= 8); }
   assert.deepStrictEqual((await req('GET', `/api/rooms/${mk.code}/search?q=zzqxjv`, null, gH(b))).json, { artists: [], songs: [], albums: [] });
   ok('empty, too short, junk and very long searches are harmless; no match gives empty lists');
