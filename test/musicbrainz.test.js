@@ -250,18 +250,95 @@ const { Room } = require('../lib/room');
   assert.strictEqual(attempts, 2, 'a transient service overload is retried once');
   console.log('  ok  transient MusicBrainz overloads retry once, then return a normal no-match');
 
-  let releaseFirstRequest;
-  const bounded = createClient({
-    intervalMs: 0,
-    maxQueuedRequests: 1,
-    fetchImpl: () => new Promise((resolve) => {
-      releaseFirstRequest = () => resolve({ ok: true, json: async () => ({ artists: [] }) });
-    }),
-  });
-  const firstLookup = bounded.lookupArtist('First');
-  await new Promise((resolve) => setImmediate(resolve));
-  await assert.rejects(bounded.lookupArtist('Second'), /request queue is full/);
-  releaseFirstRequest();
-  await firstLookup;
-  console.log('  ok  MusicBrainz rejects excess queued work instead of allowing an unbounded backlog');
+  const tick = () => new Promise((resolve) => setImmediate(resolve));
+  // A fake MusicBrainz that holds each request until the test lets it go, and records what was asked in order.
+  function heldClient(opts = {}) {
+    const asked = [], held = [];
+    const client = createClient({
+      intervalMs: 0, ...opts,
+      fetchImpl: (url, init) => new Promise((resolve, reject) => {
+        asked.push(String(url));
+        if (init.signal) init.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        held.push(() => resolve({ ok: true, json: async () => ({ artists: [], recordings: [], 'release-groups': [] }) }));
+      }),
+    });
+    const releaseOne = async () => { while (!held.length) await tick(); /** @type {() => void} */ (held.shift())(); await tick(); };
+    return { client, asked, releaseOne };
+  }
+
+  {
+    const { client, releaseOne } = heldClient({ maxQueuedRequests: 1 });
+    const first = client.lookupArtist('First');   // running
+    await tick();
+    const second = client.lookupArtist('Second'); // waiting: fills the background lane
+    await tick();
+    await assert.rejects(client.lookupArtist('Third'), /request queue is full/);
+    await releaseOne(); await first;
+    await releaseOne(); await second;
+    console.log('  ok  MusicBrainz rejects excess queued work instead of allowing an unbounded backlog');
+  }
+
+  {
+    const { client, asked, releaseOne } = heldClient();
+    const background = ['A', 'B', 'C'].map((name) => client.lookupArtist(name));
+    await tick();
+    const found = client.search('Radiohead', 'Thom'); // one recording request, queued behind A's running request
+    await tick();
+    await releaseOne(); // A's search finishes; the guest's search must go next, ahead of B and C
+    assert.ok(asked[1].includes('/recording/'), 'a guest search jumps ahead of waiting background lookups: ' + asked[1]);
+    for (let i = 0; i < 3; i++) await releaseOne(); // the search, then B and C
+    await found; await Promise.all(background);
+    console.log('  ok  guest searches are served before background genre lookups');
+  }
+
+  {
+    const { client, asked, releaseOne } = heldClient();
+    const blocker = client.lookupArtist('Blocker');
+    await tick();
+    const gone = new AbortController();
+    const stale = client.search('Radioh', '', { signal: gone.signal });
+    await tick();
+    gone.abort(); // the guest kept typing
+    await assert.rejects(stale, /cancelled/);
+    const live = client.search('Radiohead', '');
+    await tick();
+    await releaseOne(); // blocker
+    for (let i = 0; i < 3; i++) await releaseOne();
+    await live;
+    await blocker;
+    assert.ok(!asked.some((u) => u.includes('Radioh%22') || u.includes('Radioh"')), 'the abandoned search never reached MusicBrainz');
+    console.log('  ok  a search abandoned by the guest is dropped before it spends a MusicBrainz request');
+  }
+
+  {
+    const { client, releaseOne } = heldClient();
+    const a = new AbortController();
+    const blocker = client.lookupArtist('Blocker');
+    await tick();
+    const one = client.search('Same song', '', { signal: a.signal });
+    const two = client.search('Same song', ''); // a second guest typing the same thing shares the work
+    await tick();
+    a.abort();
+    await assert.rejects(one, /cancelled/);
+    await releaseOne();
+    for (let i = 0; i < 3; i++) await releaseOne();
+    assert.deepStrictEqual(await two, { artists: [], songs: [], albums: [] }, 'one guest leaving does not cancel a search another guest still waits for');
+    await blocker;
+    console.log('  ok  a shared search survives while anyone is still waiting for it');
+  }
+
+  {
+    let clock = 0;
+    const { client, releaseOne } = heldClient({ now: () => clock, maxWaitMs: 8000 });
+    const blocker = client.lookupArtist('Blocker');
+    await tick();
+    const late = client.search('Too slow', 'Nobody');
+    await tick();
+    const failsFast = assert.rejects(late, /waited too long/);
+    clock = 9000; // MusicBrainz was slow; the guest has waited too long
+    await releaseOne();
+    await failsFast;
+    await blocker;
+    console.log('  ok  a search that waited too long fails fast instead of answering after the guest gave up');
+  }
 })().catch((e) => { console.error(e); process.exitCode = 1; });
