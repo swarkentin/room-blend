@@ -236,6 +236,29 @@ const { Room } = require('../lib/room');
   assert.deepStrictEqual(await misses.lookupArtist('Tool'), [], 'non-exact names are not attributed to the requested artist');
   console.log('  ok  ambiguous search results are ignored unless the artist name matches exactly');
 
+  {
+    // Several artists are called exactly "Tool" and all score 100; MusicBrainz may list an obscure one first.
+    const band = '66fc5bf8-daa4-4241-b378-9bc9077939d2', other = '55555555-5555-5555-5555-555555555555';
+    const asked = [];
+    const sameName = createClient({
+      intervalMs: 0,
+      fetchImpl: async (url) => {
+        asked.push(String(url));
+        const path = new URL(String(url)).pathname;
+        if (path.endsWith('/artist/')) return { ok: true, json: async () => ({ artists: [
+          { id: other, name: 'Tool', score: 100, tags: [{ name: 'classical', count: 1 }] },
+          { id: band, name: 'Tool', score: 100, disambiguation: 'American rock band', tags: [{ name: 'progressive metal', count: 30 }, { name: 'alternative metal', count: 20 }] },
+        ] }) };
+        if (path.endsWith('/artist/' + band)) return { ok: true, json: async () => ({ genres: [{ name: 'progressive metal', count: 30 }, { name: 'alternative rock', count: 9 }] }) };
+        return { ok: true, json: async () => ({ genres: [{ name: 'classical', count: 2 }] }) };
+      },
+    });
+    const genres = (await sameName.lookupArtist('Tool')).map((g) => g.genre);
+    assert.ok(asked.some((u) => u.includes(band)), 'the most-tagged artist of that name is looked up');
+    assert.ok(genres.includes('metal') && !genres.includes('classical'), genres.join(', '));
+    console.log('  ok  among artists with the same name, the one listeners tagged most wins (Tool is metal, not classical)');
+  }
+
   let attempts = 0;
   const retries = createClient({
     intervalMs: 0,

@@ -377,7 +377,7 @@
   async function artistGenres(artist) {
     var name = String(artist || '').trim();
     if (!name) return [];
-    var key = 'artist-genres:v2:' + name.toLowerCase(), cached = await cacheGet(key);
+    var key = 'artist-genres:v3:' + name.toLowerCase(), cached = await cacheGet(key);
     if (cached !== undefined) return Array.isArray(cached) ? cached : [];
     try {
       var response = await fetch('/api/musicbrainz/artist-genres?artist=' + encodeURIComponent(name));
@@ -452,7 +452,7 @@
     // The artist's own genres win over the room's tag: a song a guest picked by artist carries that guest's genre, not the artist's.
     // Playback never waits for a lookup: with the artist not yet known, the song is filed by its own clues at once, and moved to the
     // artist's genres if the background lookup disagrees.
-    var name = String(track.artist || '').trim(), hit = name ? await cacheGet('artist-genres:v2:' + name.toLowerCase()) : [];
+    var name = String(track.artist || '').trim(), hit = name ? await cacheGet('artist-genres:v3:' + name.toLowerCase()) : [];
     var own = clean(Array.isArray(hit) ? hit : []);
     var genres = own.length ? own : clean((track.genres || []).slice());
     if (!genres.length && GM) genres = clean(GM.classifyAll([track.title, track.artist].filter(Boolean).join(' '), 3));
@@ -488,7 +488,7 @@
   // One-time migration: songs filed under a genre their artist does not play (an artist a classical fan picked, tagged "classical")
   // move to the artist's own genres. Uses artist genres already known (this browser's cache, then the server's shared artist cache);
   // songs whose artist is unknown stay where they are. Bounded per run, and retried on later loads until every artist is resolved.
-  var retagPromise = null, RETAG_KEY = 'rb-yt-genre-retag-v1', RETAG_LOOKUPS = 30;
+  var retagPromise = null, RETAG_KEY = 'rb-yt-genre-retag-v2', RETAG_LOOKUPS = 30;
   async function retagCatalogue() {
     if (lsGet(RETAG_KEY) === 'done') return { skipped: true, moved: 0 };
     if (retagPromise) return retagPromise;
@@ -504,11 +504,11 @@
       async function genresOf(artist) {
         var k = String(artist || '').trim().toLowerCase(); if (!k) return null;
         if (k in known) return known[k];
-        var cached = await cacheGet('artist-genres:v2:' + k);
+        var cached = await cacheGet('artist-genres:v3:' + k);
         if (cached === undefined) {
           if (lookups >= RETAG_LOOKUPS) { unresolved++; return (known[k] = null); }
           lookups++; cached = await artistGenres(artist);
-          if (!cached.length && (await cacheGet('artist-genres:v2:' + k)) === undefined) { unresolved++; return (known[k] = null); } // lookup failed: try again later
+          if (!cached.length && (await cacheGet('artist-genres:v3:' + k)) === undefined) { unresolved++; return (known[k] = null); } // lookup failed: try again later
         }
         return (known[k] = Array.isArray(cached) && cached.length ? cached.slice(0, 3) : null);
       }
