@@ -25,7 +25,7 @@ const until = async (fn, ms = 8000, what = 'x') => { const t0 = Date.now(); for 
     assert.ok(await g.locator('#gv-picks h2').isVisible()); assert.strictEqual(await g.textContent('#gv-picks h2'), 'Your profile and music preferences'); assert.ok(await g.locator('#gv-picks #gv-q').isVisible()); assert.strictEqual(await g.locator('#gv-picks input[type=checkbox]').count(), 0); ok('after joining, the guest can expand "Your profile and music preferences" and search');
 
     await g.fill('#gv-picks #gv-q', 'quee');
-    assert.match(await g.textContent('#gv-picks #gv-picks-msg'), /Searching the room and MusicBrainz/);
+    assert.match(await g.textContent('#gv-picks #gv-picks-msg'), /Searching the room and online/);
     assert.strictEqual(await g.getAttribute('#gv-picks #gv-results', 'aria-busy'), 'true');
     ok('search immediately shows progress while room and MusicBrainz results load');
     await g.waitForSelector('#gv-picks #gv-results .rrow');
@@ -70,7 +70,7 @@ const until = async (fn, ms = 8000, what = 'x') => { const t0 = Date.now(); for 
     assert.strictEqual(await g.locator('#gv-picks #gv-chosen .chip').count(), 6, 'one song plus exactly five artists'); assert.ok(!/Fleetwood/.test(await g.textContent('#gv-picks #gv-chosen'))); assert.ok(await g.locator('#gv-picks #gv-results .rrow button:has-text("Add artist")').first().isDisabled()); ok('the guest cannot go past five artists: the sixth cannot be added');
 
     // no match
-    await g.fill('#gv-picks #gv-q', 'zzqxjv'); await g.waitForFunction(() => /Nothing in the room or MusicBrainz matches/.test(document.querySelector('#gv-picks #gv-picks-msg').textContent), null, { timeout: 15000 }); ok('a search with no match explains why');
+    await g.fill('#gv-picks #gv-q', 'zzqxjv'); await g.waitForFunction(() => /Nothing in the room or online matches/.test(document.querySelector('#gv-picks #gv-picks-msg').textContent), null, { timeout: 15000 }); ok('a search with no match explains why');
 
     // joining with only an artist: no genre picked
     const g3 = await page(); await g3.goto(`${APP}/r/${code}`);
