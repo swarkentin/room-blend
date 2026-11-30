@@ -303,7 +303,7 @@ const yt = http.createServer((req, res) => {
     await host.evaluate(async () => {
       const request = indexedDB.open('room-blend-youtube', 2);
       const db = await new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
-      await new Promise((resolve) => { const tx = db.transaction('entries', 'readwrite'); tx.objectStore('entries').delete('artist-genres:v2:dj crocs & socks'); tx.oncomplete = resolve; });
+      await new Promise((resolve) => { const tx = db.transaction('entries', 'readwrite'); tx.objectStore('entries').delete('artist-genres:v3:dj crocs & socks'); tx.oncomplete = resolve; });
       db.close();
     });
     const tagged = await host.evaluate(async () => window.Providers.get('youtube').artistTracks('DJ Crocs & Socks', 'classical'));
@@ -325,13 +325,13 @@ const yt = http.createServer((req, res) => {
           { title: 'Smack My Bitch Up', artist: 'The Prodigy', id: 'prodigy0001', genres: ['classical'] },
           { title: 'Clair de Lune', artist: 'Debussy', id: 'debussy0001', genres: ['classical'] },
           { title: 'Mystery Tune', artist: 'Unknown Band', id: 'mystery0001', genres: ['classical'] }], at: now, usedAt: now, expiresAt: ttl });
-        store.put({ id: 'artist-genres:v2:the prodigy', kind: 'artist-genres', value: ['electronic'], at: now, usedAt: now, expiresAt: ttl });
-        store.put({ id: 'artist-genres:v2:debussy', kind: 'artist-genres', value: ['classical'], at: now, usedAt: now, expiresAt: ttl });
-        store.put({ id: 'artist-genres:v2:unknown band', kind: 'artist-genres', value: [], at: now, usedAt: now, expiresAt: ttl });
+        store.put({ id: 'artist-genres:v3:the prodigy', kind: 'artist-genres', value: ['electronic'], at: now, usedAt: now, expiresAt: ttl });
+        store.put({ id: 'artist-genres:v3:debussy', kind: 'artist-genres', value: ['classical'], at: now, usedAt: now, expiresAt: ttl });
+        store.put({ id: 'artist-genres:v3:unknown band', kind: 'artist-genres', value: [], at: now, usedAt: now, expiresAt: ttl });
         tx.oncomplete = resolve;
       });
       db.close();
-      localStorage.removeItem('rb-yt-genre-retag-v1');
+      localStorage.removeItem('rb-yt-genre-retag-v2');
     });
     const retag = await host.evaluate(async () => window.Providers.get('youtube').retagCatalogue());
     assert.strictEqual(retag.moved, 1, 'only the song whose artist is known not to play that genre moves');
