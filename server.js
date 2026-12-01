@@ -484,7 +484,7 @@ async function videoTitles(ids) {
         const u = new URL(OEMBED);
         u.searchParams.set('url', 'https://www.youtube.com/watch?v=' + id); u.searchParams.set('format', 'json');
         const r = await fetch(u, { signal: AbortSignal.timeout(5000) });
-        if (r.ok) { const j = await r.json(); if (j && typeof j.title === 'string') v = { title: j.title.slice(0, 200), channel: String(j.author_name || '').slice(0, 120) }; }
+        if (r.ok) { const j = /** @type {{title?: unknown, author_name?: unknown}} */ (await r.json()); if (j && typeof j.title === 'string') v = { title: j.title.slice(0, 200), channel: String(j.author_name || '').slice(0, 120) }; }
         else if (r.status >= 500 || r.status === 429) { out[id] = null; continue; } // YouTube is struggling: do not remember the miss
       } catch (e) { out[id] = null; continue; }
       out[id] = v;
