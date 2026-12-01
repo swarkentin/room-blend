@@ -27,6 +27,7 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
       ? { artists: [{ name: 'TOOL', songs: 0, source: 'deezer' }], songs: [{ title: 'Schism', artist: 'TOOL', source: 'deezer' }], albums: [{ id: 'dz:302127', title: 'Lateralus', artist: 'TOOL' }] }
       : { artists: [], songs: [], albums: [] };
   };
+  deezer.artistTop = async (id) => (id === 'dz:7' ? [{ title: 'Sober', artist: 'TOOL', source: 'deezer' }, { title: 'So What', artist: 'Miles Davis', source: 'deezer' }] : []);
   deezer.albumTracks = async (id) => (id === 'dz:302127' ? [{ title: 'The Grudge', artist: 'TOOL' }, { title: 'Schism', artist: 'TOOL' }] : []);
   musicBrainz.search = async (q) => q.toLowerCase() === 'tool'
     ? {
@@ -74,7 +75,9 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   assert.ok(q.artists.length >= 1 && /davis/i.test(q.artists[0].name) && q.artists[0].songs >= 1);
   const t = (await req('GET', `/api/rooms/${mk.code}/search?q=${encodeURIComponent('so what')}`, null, gH(b))).json;
   assert.ok(t.songs.some((s) => /so what/i.test(s.title)) && t.songs.length <= 8 && t.artists.length <= 8);
-  ok("search finds artists and songs in the room's own music, by part of a name, up to 8 each");
+  assert.ok(t.songs.filter((s) => /so what/i.test(s.title)).every((s) => s.inRoom === true));
+  assert.ok(t.top && t.top.kind === 'song' && /so what/i.test(t.top.title), 'the exact title is the top result');
+  ok("search finds artists and songs in the room's own music, by part of a name, up to 8 each, marked as in the room");
   const viaDeezer = (await req('GET', `/api/rooms/${mk.code}/search?q=tool`)).json;
   assert.ok(viaDeezer.artists.some((x) => x.name === 'TOOL' && x.source === 'deezer'));
   assert.ok(viaDeezer.songs.some((x) => x.title === 'Schism' && x.source === 'deezer') && !viaDeezer.songs.some((x) => x.source === 'musicbrainz'));
@@ -82,7 +85,11 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   const dzAlbum = await req('GET', `/api/rooms/${mk.code}/search/album/dz:302127`);
   assert.strictEqual(dzAlbum.status, 200); assert.deepStrictEqual(dzAlbum.json.songs.map((s) => s.title), ['The Grudge', 'Schism']);
   assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/album/dz:abc`)).status, 400);
-  ok('search asks Deezer first: its artists, songs and albums, and a Deezer album returns its tracks');
+  assert.ok(viaDeezer.top && viaDeezer.top.kind === 'artist' && viaDeezer.top.name === 'TOOL', 'an artist named exactly what was typed is the top result');
+  const top = await req('GET', `/api/rooms/${mk.code}/search/artist/dz:7`);
+  assert.strictEqual(top.status, 200); assert.deepStrictEqual(top.json.songs.map((s) => [s.title, !!s.inRoom]), [['Sober', false], ['So What', true]]);
+  assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/artist/7`)).status, 400);
+  ok('search asks Deezer first: its artists, songs and albums, a top result, and an artist or album opens its songs');
   deezerDown = true;
   const external = await req('GET', `/api/rooms/${mk.code}/search?q=tool`);
   assert.ok(external.json.artists.some((x) => x.name === 'Tool' && x.source === 'musicbrainz'));
@@ -94,7 +101,7 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   ok('when Deezer fails, search falls back to MusicBrainz artists, recordings and albums; album selections return tracklists');
   deezerDown = false;
   for (const bad of ['', ' ', 'a', '%%%', 'x'.repeat(500)]) { const r = await req('GET', `/api/rooms/${mk.code}/search?q=${encodeURIComponent(bad)}`, null, gH(b)); assert.strictEqual(r.status, 200); assert.ok(r.json.artists.length <= 8); }
-  assert.deepStrictEqual((await req('GET', `/api/rooms/${mk.code}/search?q=zzqxjv`, null, gH(b))).json, { artists: [], songs: [], albums: [] });
+  assert.deepStrictEqual((await req('GET', `/api/rooms/${mk.code}/search?q=zzqxjv`, null, gH(b))).json, { top: null, artists: [], songs: [], albums: [] });
   ok('empty, too short, junk and very long searches are harmless; no match gives empty lists');
 
   // ---- editing

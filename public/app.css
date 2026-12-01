@@ -514,6 +514,24 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .song-suggestion strong { font-size: 14px; font-weight: 600; }
 .song-suggestion span { grid-column: 1; font-size: 13px; color: var(--muted); }
 .song-suggestion small { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--muted); font-size: 11px; }
+/* Search results with artwork (public/app.js resultRow): request forms, a guest's picks, the host's block list. */
+.sr-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.song-suggestion.sr-row { display: flex; padding: 7px 10px; }
+.song-suggestions > div.sr-row { padding: 7px 10px; border: 1px solid transparent; }
+.sr-art { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 5px; background: var(--soft); overflow: hidden; }
+.sr-art.round { border-radius: 50%; }
+.sr-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.sr-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sr-title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sr-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.song-suggestion .sr-meta, .song-suggestion .sr-title { grid-column: auto; }
+.sr-badge { flex: 0 0 auto; font-size: 11px; padding: 2px 7px; border-radius: 999px; background: var(--soft); color: var(--good, inherit); }
+.sr-row.sr-top { padding: 10px; border-radius: 10px; background: var(--soft); border-bottom: 0; margin-bottom: 4px; }
+.sr-row.sr-top .sr-art { width: 56px; height: 56px; }
+.sr-row.sr-top .sr-title { font-size: 16px; }
+.sr-browse-head { display: flex; align-items: center; gap: 10px; padding: 4px 0 8px; }
+.sr-more { justify-self: start; margin: -2px 0 4px 50px; }
+.btn.ghost { background: transparent; }
 
 
 /* Secondary controls stay available without competing with the main room flow. */
