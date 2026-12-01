@@ -37,6 +37,15 @@ module.exports = async function contract(store, ok) {
   await store.deleteRooms(['OWNED']);
   ok('rooms: identity, newest-wins checkpoints, expiry window, owned-room expiry, delete');
 
+  // ----- guest wardrobes -----
+  assert.strictEqual(await store.getWardrobe('user-w'), null);
+  await store.addWardrobe('user-w', { presentMs: 600000, wins: 1, played: 0 }, { hat: 'beanie' }, now);
+  await store.addWardrobe('user-w', { presentMs: 120000, wins: 0, played: 2 }, null, now);   // a second room saving at the same time
+  assert.deepStrictEqual(await store.getWardrobe('user-w'), { presentMs: 720000, wins: 1, played: 2, look: { hat: 'beanie' } });
+  await store.addWardrobe('user-w', { presentMs: 0, wins: 0, played: 0 }, { hat: 'cap' }, now);
+  assert.deepStrictEqual((await store.getWardrobe('user-w')).look, { hat: 'cap' });
+  ok('guest wardrobes: saves add up across rooms, and the last look sent is kept');
+
   // ----- play votes: one standing opinion per room per video -----
   await store.recordPlay('room-a', 'vid-good', true, undefined, now);
   await store.recordPlay('room-a', 'vid-good', true, undefined, now + 1);

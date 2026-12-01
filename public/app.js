@@ -580,7 +580,7 @@
         if (st.now) stats.push(['This song', now == null ? 'n/a' : pct(now) + '% fit']);
         if (g.picks) stats.push(['Named', g.artistCount + (g.artistCount === 1 ? ' artist, ' : ' artists, ') + g.songCount + (g.songCount === 1 ? ' song' : ' songs')]);
         return {
-          id: g.id, name: g.name, color: COLORS[g.color % COLORS.length], requesting: !!asking[g.id],
+          id: g.id, name: g.name, color: COLORS[g.color % COLORS.length], requesting: !!asking[g.id], look: g.look || null, progress: g.progress || null,
           dancing: !!(st.now && st.now.mode === 'request' && st.now.owner === g.id),
           genres: (g.genres.length ? g.genres : g.inferred || []).map(gl), stats: stats,
           mood: { fit: now == null ? null : now, avg: f.avg, songs: f.songs, trail: f.trail || [], resting: resting, restLabel: g.hostSit ? 'Sat out by the host' : g.away ? 'Stepped away' : 'Sitting this one out' },
@@ -1292,7 +1292,7 @@
     var reg = null; try { reg = JSON.parse(lsGet(regKey) || 'null'); } catch (e) { reg = null; }
     function saveReg() { lsSet(regKey, JSON.stringify(reg)); savePrefs(reg); }
     var params = new URLSearchParams(location.search);
-    var es = null, st = null, findOpen = Object.create(null), goneAt = 0, requestDetails = null, duelUI = null;
+    var es = null, st = null, findOpen = Object.create(null), goneAt = 0, requestDetails = null, duelUI = null, dressUI = null;
 
     app.replaceChildren(h('div', { class: 'wrap guest-wrap' }, [
       h('header', { class: 'top guest-top' }, [h('div', { class: 'guest-brandline' }, [h('a', { class: 'brand', href: '/', 'aria-label': 'Room Blend home' }, [h('img', { src: '/brand-mark.svg', alt: '' }), h('span', null, ['room ', h('b', { text: 'blend' })])]), h('span', { class: 'room-pill', text: 'ROOM ' + code })]), h('div', null, [h('h1', { id: 'gv-title-h', text: 'Room ' + code }), h('p', { id: 'g-sub', text: 'Pick genres, or name artists and songs you like. The room\'s music shifts to fit everyone who is here.' })])]),
@@ -1387,6 +1387,14 @@
         post: function (action, body) { return http('POST', '/api/rooms/' + code + '/fight/' + action, body || {}, auth()); },
       }) : null;
       if (!duelUI) duelEl = h('section', { hidden: 'hidden' });
+      // The dressing room: guests pick their pixel character, and earn more parts by staying (public/dressing.js).
+      var dressMount = h('div', { class: 'dr' });
+      dressUI = window.RoomBlendDressing ? window.RoomBlendDressing.create(dressMount, {
+        color: function (me) { return COLORS[(me && me.color || 0) % COLORS.length]; },
+        save: function (look) { return http('PATCH', '/api/rooms/' + code + '/guests/' + reg.id, { look: look }, auth()).then(function (r) { return r.ok; }, function () { return false; }); },
+        onNew: function (n) { var b = $('gv-dress-new'); if (b) { b.hidden = !n; b.textContent = n + ' new'; } },
+        account: { code: code, gid: reg.id, gkey: reg.key },
+      }) : null;
       $('glive-sec').replaceChildren(
         h('section', { class: 'playback-tracker' }, [
         h('div', { class: 'now' }, [
@@ -1401,6 +1409,7 @@
         h('section', { class: 'panel' }, [h('div', { class: 'sec-h' }, [h('h2', { text: 'Request a song' })]), h('p', { class: 'hint', text: 'Ask the host to play any song. It does not need to be in the room’s music library.' }), h('form', { id: 'guest-request-form', class: 'guest-add-song', autocomplete: 'off', 'aria-label': 'Request a song' }, [h('label', { htmlFor: 'guest-request-title', text: 'Song' }), h('input', { id: 'guest-request-title', type: 'text', maxlength: '100', required: 'required', autocomplete: 'off', placeholder: 'Song title' }), h('label', { htmlFor: 'guest-request-artist', text: 'Artist' }), h('input', { id: 'guest-request-artist', type: 'text', maxlength: '100', required: 'required', autocomplete: 'off', placeholder: 'Artist name' }), h('p', { class: 'hint guest-request-status', id: 'guest-request-search-status', role: 'status' }), h('p', { class: 'hint guest-request-status', id: 'guest-request-hint', role: 'status' })])]),
         duelEl,
         (requestDetails = h('details', { class: 'secondary', id: 'gv-request-details' }, [h('summary', { text: 'Requested songs' }), h('ol', { class: 'gnext', id: 'gv-requests' })])),
+        h('details', { class: 'secondary dress', id: 'gv-dress' }, [h('summary', null, ['Your character on the TV ', h('span', { class: 'dr-badge', id: 'gv-dress-new', hidden: 'hidden' })]), dressMount]),
         h('details', { class: 'secondary', id: 'gv-preferences-details' }, [h('summary', { text: 'Profile & music preferences' }), picksSection()]),
         h('details', { class: 'secondary', id: 'gv-played-sec' }, [h('summary', { text: 'Played while you were here' }),
           h('div', { class: 'sec-h' }, [h('span', { class: 'meta', id: 'gv-played-n' })]),
@@ -1689,6 +1698,7 @@
       if (me && reg && typeof me.lookupGenres === 'boolean' && me.lookupGenres !== !!reg.lookupGenres) { reg.lookupGenres = me.lookupGenres; saveReg(); if (picksSection.refresh) picksSection.refresh(); }
       if (me && Array.isArray(me.artists) && reg) { var ch = JSON.stringify([me.artists, me.songs, me.genres]) !== JSON.stringify([reg.artists || [], reg.songs || [], reg.genres || []]); if (ch) { reg.artists = me.artists; reg.songs = me.songs; reg.genres = me.genres || []; saveReg(); if (picksSection.refresh) picksSection.refresh(); } }
       if (duelUI) duelUI.update(s.fights);
+      if (dressUI && me) dressUI.update(me);
       renderPlayed(s);
       $('gv-ask').hidden = !(me && me.ask && !me.away);
       $('gv-sit').setAttribute('aria-pressed', me && me.sit ? 'true' : 'false');

@@ -356,6 +356,34 @@ setInterval(() => { const cut = Date.now() - 600000; for (const [k, b] of bucket
 // ---------- live updates (Server-Sent Events) ----------
 const pending = new Set();
 let notifyTimer = null;
+// ----- guest wardrobes: signed-in guests keep their unlocks across rooms and devices -----
+async function linkWardrobe(room, guestId, userId) {
+  try {
+    const rec = await store.getWardrobe(userId);
+    room.linkAccount(guestId, userId, rec);
+    return true;
+  } catch (e) { L.warn('wardrobe.load_failed', { message: String(e && e.message || e).slice(0, 100) }); return false; }
+}
+async function saveWardrobe(room, save) {
+  try { await store.addWardrobe(save.userId, save.delta, save.look); if (room) room.savedWardrobe(save); return true; }
+  catch (e) { L.warn('wardrobe.save_failed', { message: String(e && e.message || e).slice(0, 100) }); return false; }
+}
+let wardrobeBusy = false;
+async function flushWardrobes() {
+  if (wardrobeBusy) return;
+  wardrobeBusy = true;
+  try {
+    for (const room of rooms.values()) {
+      for (const save of room.wardrobeSaves()) {
+        // A guest who already left cannot be marked as saved, so a failed save for them goes back on the room's list.
+        if (!await saveWardrobe(room, save) && !room.guests.has(save.guestId)) room.wardrobeOut.push(save);
+      }
+    }
+  } finally { wardrobeBusy = false; }
+}
+const wardrobeClock = setInterval(flushWardrobes, Number(process.env.WARDROBE_SAVE_MS) || 60000);
+wardrobeClock.unref();
+
 function notify(code) {
   pending.add(code);
   if (notifyTimer) return;
@@ -731,6 +759,9 @@ async function api(req, res, url) {
     const g = room.addGuest(body.name, body.genres, { onNet: !!room.netKey && netKeyOf(clientIp(req)) === room.netKey, since: body.since, artists: body.artists, songs: body.songs, lookupGenres: body.lookupGenres });
     if (!g) return sendJson(res, 400, { error: 'pick a genre, an artist or a song' });
     g.connected = false; g.lostAt = Date.now(); // becomes connected when its event stream opens
+    // A guest who is already signed in brings their unlocks with them.
+    const member = auth.enabled && sameOrigin(req) ? await auth.userFromRequest(req) : null;
+    if (member) await linkWardrobe(room, g.id, member.id);
     enrichGuestGenres(code, room, g);
     notify(code);
     return sendJson(res, 200, { guestId: g.id, guestKey: g.key, since: g.sinceAt });
@@ -739,8 +770,25 @@ async function api(req, res, url) {
     const gid = parts[3];
     const g = guestFor();
     if (!g || g.id !== gid) return sendJson(res, 401, { error: 'unknown guest' });
-    if (m === 'PATCH') { room.updateGuest(gid, { name: body.name, genres: body.genres, sit: body.sit, artists: body.artists, songs: body.songs, lookupGenres: body.lookupGenres }); enrichGuestGenres(code, room, g); notify(code); return sendJson(res, 200, { ok: true }); }
+    if (m === 'PATCH') { room.updateGuest(gid, { name: body.name, genres: body.genres, sit: body.sit, artists: body.artists, songs: body.songs, lookupGenres: body.lookupGenres, look: body.look }); enrichGuestGenres(code, room, g); notify(code); return sendJson(res, 200, { ok: true }); }
     if (m === 'DELETE') { room.removeGuest(gid, 'left'); notify(code); return sendJson(res, 200, { ok: true }); }
+  }
+  // POST /api/rooms/:code/guests/:id/account  -> link this guest to the signed-in account, so their unlocks follow them
+  // DELETE                                    -> unlink (after signing out); what they earned here so far is saved first
+  if (parts[2] === 'guests' && parts.length === 5 && parts[4] === 'account' && (m === 'POST' || m === 'DELETE')) {
+    const g = guestFor();
+    if (!g || g.id !== parts[3]) return sendJson(res, 401, { error: 'unknown guest' });
+    if (!auth.enabled) return sendJson(res, 404, { error: 'Accounts are not enabled on this server.' });
+    if (!sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request refused.' });
+    if (m === 'DELETE') {
+      const last = room.unlinkAccount(g.id);
+      if (last) await saveWardrobe(null, last);
+      notify(code); return sendJson(res, 200, { ok: true, account: false });
+    }
+    const user = await auth.userFromRequest(req);
+    if (!user) return sendJson(res, 401, { error: 'Sign in first.' });
+    if (!await linkWardrobe(room, g.id, user.id)) return sendJson(res, 503, { error: 'Could not reach your saved unlocks right now. Try again soon.' });
+    notify(code); return sendJson(res, 200, { ok: true, account: true });
   }
   // POST /api/rooms/:code/guests/:id/here  -> "I am still here" (about once a minute from the guest page)
   if (parts[2] === 'guests' && parts.length === 5 && parts[4] === 'here' && m === 'POST') {
