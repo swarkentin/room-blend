@@ -108,7 +108,7 @@ const remoteViewOf = (room) => Object.assign(room.hostView(), { owned: true });
 const rooms = new Map();
 const subs = new Map(); // code -> Set of {res, role, guestId}
 const musicBrainz = createClient();
-const deezer = Deezer.createClient();
+const deezer = Deezer.createClient(process.env.DEEZER_API_BASE ? { base: process.env.DEEZER_API_BASE } : {}); // a fake Deezer in browser tests
 // Who answers room searches, in order: the first that answers wins. Deezer ranks by popularity and allows ~10 requests a second;
 // MusicBrainz allows 1, so it is kept for genres and years and only searched when Deezer cannot answer.
 const SEARCHERS = (process.env.SEARCH_PROVIDER === 'musicbrainz' ? [['musicbrainz', musicBrainz]] : [['deezer', deezer], ['musicbrainz', musicBrainz]]);
@@ -521,6 +521,10 @@ async function tagHousePlaylist(room) {
   } finally { tagging.delete(room.code); }
 }
 
+// One segment of the request path, decoded ("dz%3A302127" -> "dz:302127"). Malformed escapes come back empty, so they fail validation.
+/** @param {string} part */
+function pathPart(part) { try { return decodeURIComponent(part); } catch (e) { return ''; } }
+
 // Mark songs the room already has ("inRoom") and what it is doing with them ("state": playing, queued or requested).
 /** @param {any} room @param {any[]} songs */
 function markSongs(room, songs, have = room.songKeys(), states = room.songStates()) {
@@ -910,7 +914,7 @@ async function api(req, res, url) {
   // GET /api/rooms/:code/search?q=  -> artists and songs in this room's music that someone can name. Open to anyone who has the
   // room code, because the join page uses it before the guest exists; the per-visitor request limit above still applies.
   if (parts[2] === 'search' && parts[3] === 'album' && parts.length === 5 && m === 'GET') {
-    const id = parts[4];
+    const id = pathPart(parts[4]); // browsers send "dz:302127" as "dz%3A302127"
     // A MusicBrainz release-group id, or "dz:<number>" for a Deezer album.
     const fromDeezer = /^dz:\d{1,15}$/.test(id);
     if (!fromDeezer && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return sendJson(res, 400, { error: 'invalid album id' });
@@ -927,7 +931,7 @@ async function api(req, res, url) {
   }
   // GET /api/rooms/:code/search/artist/dz:<id>  -> an artist's most played songs, for browsing from a search result.
   if (parts[2] === 'search' && parts[3] === 'artist' && parts.length === 5 && m === 'GET') {
-    const id = parts[4];
+    const id = pathPart(parts[4]);
     if (!/^dz:\d{1,15}$/.test(id)) return sendJson(res, 400, { error: 'invalid artist id' });
     if (process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') return sendJson(res, 503, { error: 'Online search is turned off' });
     try {

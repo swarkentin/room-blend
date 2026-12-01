@@ -138,6 +138,7 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
     const suggestion = { songs: [{ title: 'Tears in the Rain', artist: 'Vangelis', source: 'musicbrainz' }] };
     const searchPath = (url) => url.pathname === '/api/rooms/' + code + '/search' && (url.searchParams.has('q') || url.searchParams.has('title') || url.searchParams.has('artist'));
     await g1.route(searchPath, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(suggestion) }));
+    assert.strictEqual(await g1.isVisible('#guest-request-artist'), false, 'one search box: the artist field is hidden');
     await g1.fill('#guest-request-title', 'Tears');
     await g1.waitForSelector('#guest-request-form .song-suggestion');
     assert.ok((await g1.textContent('#guest-request-form .song-suggestion')).includes('Vangelis'));
@@ -152,18 +153,22 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
       pairedSearch = new URL(route.request().url()).searchParams;
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(suggestion) });
     });
+    await g1.fill('#guest-request-title', 'Tears vangelis');
+    await g1.waitForSelector('#guest-request-form .song-suggestion');
+    assert.strictEqual(pairedSearch.get('title'), 'Tears vangelis'); assert.strictEqual(pairedSearch.get('artist'), null, 'one box: free text');
+    await g1.click('#guest-request-form .sr-manual');
+    assert.ok(await g1.isVisible('#guest-request-artist'), '"Can’t find it?" opens the artist field');
     await g1.fill('#guest-request-title', 'Tears');
     await g1.fill('#guest-request-artist', 'Vangelis');
-    await g1.waitForSelector('#guest-request-form .song-suggestion');
+    await until(() => pairedSearch.get('artist') === 'Vangelis', 4000, 'paired search');
     assert.strictEqual(pairedSearch.get('title'), 'Tears');
-    assert.strictEqual(pairedSearch.get('artist'), 'Vangelis');
-    ok('guest autocomplete sends title and artist together when both are entered');
+    ok('one search box takes free text; entering a song by hand sends title and artist together');
     await g1.unroute(searchPath);
     await host.route(searchPath, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ songs: [{ title: 'Blade Runner Blues', artist: 'Vangelis', source: 'musicbrainz' }] }) }));
     assert.strictEqual(await host.locator('#host-request-form').count(), 1);
     assert.strictEqual(await host.locator('#host-request-form button[type=submit]').count(), 0);
     assert.strictEqual(await host.locator('details:has(#host-request-form)').count(), 0);
-    await host.fill('#host-request-artist', 'Vange');
+    await host.fill('#host-request-title', 'Vange');
     await host.waitForSelector('#host-request-form .song-suggestion');
     await host.click('#host-request-form .song-suggestion');
     await host.waitForFunction(() => document.querySelector('#host-request-hint').textContent === 'Added to the jukebox.');
@@ -173,7 +178,12 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
     await host.unroute(searchPath);
     assert.strictEqual(await g1.locator('#guest-request-form button[type=submit]').count(), 0);
     assert.strictEqual(await g1.locator('#guest-request-form.add').count(), 0);
+    await g1.click('#guest-request-form .sr-manual'); // "Back to search"
+    assert.strictEqual(await g1.isVisible('#guest-request-artist'), false, 'back to one search box');
     await g1.fill('#guest-request-title', 'A completely unknown song');
+    await g1.press('#guest-request-title', 'Enter'); // no match chosen: the artist field opens instead of sending half a request
+    await g1.waitForSelector('#guest-request-artist', { state: 'visible' });
+    assert.ok(/Add the artist/.test(await g1.textContent('#guest-request-search-status')), 'status: ' + await g1.textContent('#guest-request-search-status') + ' | hint: ' + await g1.textContent('#guest-request-hint') + ' | rows: ' + await g1.locator('#guest-request-form .song-suggestion').count());
     await g1.fill('#guest-request-artist', 'An unknown artist');
     assert.strictEqual(await g1.inputValue('#guest-request-title'), 'A completely unknown song');
     assert.strictEqual(await g1.inputValue('#guest-request-artist'), 'An unknown artist');
