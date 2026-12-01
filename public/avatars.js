@@ -75,73 +75,188 @@
     return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
   }
 
-  // ----- look: every guest gets their own random accessories, fixed by their id so they look the same all night -----
+  // ----- look: every guest is a person of their own, fixed by their id so they look the same all night -----
+  // A room is made of all kinds of people, so the characters are too: ten skin tones drawn evenly, a wide range of hair
+  // (afros, locs, braids, curls, buns, buzz cuts, long hair, a hijab, a headwrap, bald), natural and dyed hair colours,
+  // and everyday clothes. The guest's colour is their top, so it still matches their name tag and the rest of the app.
+  // Accessories are a light touch on top of that.
   var PALETTE = ['#ff5d73', '#ffb020', '#35c2a1', '#5b8cff', '#b46cff', '#ff7ac8', '#f4f4f0', '#2b2f3a'];
   function hash(str) { var h = 2166136261; str = String(str); for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function rng(seed) { var t = seed >>> 0; return function () { t = (t + 0x6D2B79F5) >>> 0; var r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+  // Lightest to deepest. The mouth and nose use a colour that reads on each.
+  var SKINS = [
+    { skin: '#f7dcc8', shade: '#e2b9a0', ink: '#5a2e24' }, { skin: '#f0c8a8', shade: '#d9a888', ink: '#5a2e24' },
+    { skin: '#e6b48e', shade: '#cc9470', ink: '#55291d' }, { skin: '#d9a27a', shade: '#bd845e', ink: '#4d2418' },
+    { skin: '#c68a5e', shade: '#a96f46', ink: '#401c11' }, { skin: '#b0764c', shade: '#925c36', ink: '#36160c' },
+    { skin: '#956039', shade: '#7a4a28', ink: '#2a0f07' }, { skin: '#7a4a2a', shade: '#62381d', ink: '#f0b9a6' },
+    { skin: '#5f3720', shade: '#4a2915', ink: '#eaa892' }, { skin: '#45281a', shade: '#341c10', ink: '#e29b86' },
+  ];
+  var HAIR_COLORS = ['#17100c', '#17100c', '#2b1b12', '#2b1b12', '#4a2e1c', '#4a2e1c', '#6e4428', '#8e3b1f', '#c79a5b', '#e2c27f', '#8b8580', '#e6e2dc'];
+  var DYED = ['#ff6fb5', '#5ac8fa', '#9b6bff', '#3ddc97', '#ff8a3d'];
+  var PANTS = ['#2b3346', '#1f2430', '#3a3f4b', '#5b4a3a', '#7a6a52', '#3f5f9a'];
+  var SHOES = ['#f4f4f0', '#f4f4f0', '#1b1e26', '#c94f4f', '#2f6fdf', '#e7b33c'];
+
+  // Hair: { back, front } drawn behind and in front of the face (face: a circle at 30,20, radius 14). c = hair colour.
+  var HAIR = {
+    'bald': { back: function () { return ''; }, front: function () { return '<ellipse cx="25" cy="10.5" rx="4" ry="2" fill="#fff" fill-opacity=".18"/>'; } },
+    'buzz': { back: function () { return ''; }, front: function (c) { return '<path d="M16.4 17 Q15.6 5.2 30 5.4 Q44.4 5.2 43.6 17 Q40.5 10.6 30 10.4 Q19.5 10.6 16.4 17 Z" fill="' + c + '" fill-opacity=".9"/>'; } },
+    'short': { back: function () { return ''; }, front: function (c) { return '<path d="M15.7 18.5 Q14.2 3.2 30 3.8 Q45.8 3.2 44.3 18.5 Q42.6 11.6 37.4 10.6 Q31 13.8 21.6 10.4 Q17.2 12.4 15.7 18.5 Z" fill="' + c + '"/>'; } },
+    'side part': { back: function () { return ''; }, front: function (c) { return '<path d="M15.6 19 Q13.8 2.8 31.5 3.4 Q46.4 4 44.4 19 Q43.4 11.2 38.6 9.6 Q30 12.8 20.8 9.2 Q17.4 11.8 15.6 19 Z" fill="' + c + '"/><path d="M20.8 9.2 Q28 4.4 41.5 8" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="1.2"/>'; } },
+    'afro': { back: function (c) { return '<circle cx="30" cy="14" r="19.5" fill="' + c + '"/>'; }, front: function (c) { return '<path d="M15.8 16 Q17.6 6.4 30 6.4 Q42.4 6.4 44.2 16 Q38.6 10.8 30 11 Q21.4 10.8 15.8 16 Z" fill="' + c + '"/>'; } },
+    'curly': {
+      back: function (c) { return '<g fill="' + c + '"><circle cx="16.5" cy="13" r="6.4"/><circle cx="21.5" cy="6.6" r="6.6"/><circle cx="30" cy="4.2" r="7.2"/><circle cx="38.5" cy="6.6" r="6.6"/><circle cx="43.5" cy="13" r="6.4"/><circle cx="45.2" cy="20.5" r="5"/><circle cx="14.8" cy="20.5" r="5"/></g>'; },
+      front: function (c) { return '<g fill="' + c + '"><circle cx="21" cy="10.8" r="3.6"/><circle cx="27" cy="9.4" r="3.8"/><circle cx="33" cy="9.4" r="3.8"/><circle cx="39" cy="10.8" r="3.6"/></g>'; },
+    },
+    'long': {
+      back: function (c) { return '<path d="M14 19 Q12.6 2 30 2.4 Q47.4 2 46 19 L47.4 44 Q42.6 47 38.4 42 L38.4 24 L21.6 24 L21.6 42 Q17.4 47 12.6 44 Z" fill="' + c + '"/>'; },
+      front: function (c) { return '<path d="M15.6 20 Q14.6 4 30 4 Q45.4 4 44.4 20 Q41.8 10 33 9.4 Q24 12.4 15.6 20 Z" fill="' + c + '"/>'; },
+    },
+    'bob': {
+      back: function (c) { return '<path d="M13.8 22 Q12 2.6 30 3 Q48 2.6 46.2 22 Q46.4 30.5 41.4 30.5 L41.4 20 L18.6 20 L18.6 30.5 Q13.6 30.5 13.8 22 Z" fill="' + c + '"/>'; },
+      front: function (c) { return '<path d="M15.4 20.5 Q14.4 4 30 4 Q45.6 4 44.6 20.5 Q43.6 12.6 39 11.4 L18.6 13.4 Q16 15.6 15.4 20.5 Z" fill="' + c + '"/>'; },
+    },
+    'bun': {
+      back: function (c) { return '<circle cx="30" cy="1.8" r="6.2" fill="' + c + '"/>'; },
+      front: function (c) { return '<path d="M15.8 18 Q15 4 30 4.2 Q45 4 44.2 18 Q41.4 9.4 30 9.6 Q18.6 9.4 15.8 18 Z" fill="' + c + '"/>'; },
+    },
+    'ponytail': {
+      back: function (c) { return '<path d="M41.5 8.5 Q54.5 12.5 50.4 33 Q48 23.5 41 17 Z" fill="' + c + '"/>'; },
+      front: function (c) { return '<path d="M15.8 18.4 Q15 4 30 4.2 Q45 4 44.2 18.4 Q41.6 9.6 30 9.4 Q18.4 9.6 15.8 18.4 Z" fill="' + c + '"/>'; },
+    },
+    'braids': {
+      back: function (c) {
+        var s = ''; [16.2, 43.8].forEach(function (x) { for (var y = 22; y <= 44; y += 4.4) s += '<ellipse cx="' + x + '" cy="' + y + '" rx="2.6" ry="2.5"/>'; });
+        return '<g fill="' + c + '">' + s + '</g>';
+      },
+      front: function (c) { return '<path d="M15.6 19 Q14.6 3.6 30 3.8 Q45.4 3.6 44.4 19 Q41 9 30 8.8 Q19 9 15.6 19 Z" fill="' + c + '"/><path d="M23 5.2 Q22 9 19 14 M30 4 V9 M37 5.2 Q38 9 41 14" fill="none" stroke="#000" stroke-opacity=".25" stroke-width=".9"/>'; },
+    },
+    'locs': {
+      back: function (c) {
+        var s = ''; [[14.4, 38], [17.6, 41], [42.4, 41], [45.6, 38], [20.6, 30], [39.4, 30]].forEach(function (p) { s += '<rect x="' + (p[0] - 1.7) + '" y="12" width="3.4" height="' + (p[1] - 12) + '" rx="1.7"/>'; });
+        return '<g fill="' + c + '">' + s + '</g>';
+      },
+      front: function (c) { return '<path d="M15.6 18.6 Q14.6 3.4 30 3.6 Q45.4 3.4 44.4 18.6 Q42 9.6 30 9.2 Q18 9.6 15.6 18.6 Z" fill="' + c + '"/><g fill="none" stroke="#000" stroke-opacity=".22" stroke-width=".8"><path d="M21 6.2 Q20 10 18.6 13.6"/><path d="M26 4.6 Q25.6 7.6 25 9.6"/><path d="M34 4.6 Q34.4 7.6 35 9.6"/><path d="M39 6.2 Q40 10 41.4 13.6"/></g>'; },
+    },
+    'mohawk': { back: function () { return ''; }, front: function (c) { return '<path d="M16.4 17 Q15.6 5.4 30 5.6 Q44.4 5.4 43.6 17 Q40.6 10.8 30 10.6 Q19.4 10.8 16.4 17 Z" fill="' + c + '" fill-opacity=".35"/><path d="M25.4 10.6 Q25 -1 30 -6.5 Q35 -1 34.6 10.6 Z" fill="' + c + '"/>'; } },
+    'headwrap': {
+      back: function () { return ''; },
+      front: function (c, k) { return '<path d="M14.6 18.6 Q12.6 -1.6 30 -2 Q47.4 -1.6 45.4 18.6 Q41 10.4 30 10.2 Q19 10.4 14.6 18.6 Z" fill="' + k.wrap + '"/><circle cx="35" cy="-2.4" r="5.2" fill="' + k.wrap + '"/><path d="M18 9 Q30 2.6 42 9 M20 4 Q30 -1 40 4" fill="none" stroke="#000" stroke-opacity=".18" stroke-width="1"/>'; },
+    },
+    'hijab': {
+      back: function (c, k) { return '<path d="M12.2 22 Q11 1.6 30 1.4 Q49 1.6 47.8 22 L50.6 41 Q30 47.6 9.4 41 Z" fill="' + k.wrap + '"/>'; },
+      front: function (c, k) { return '<path d="M14.8 27 Q13.2 4.6 30 4.2 Q46.8 4.6 45.2 27 Q46.6 34.2 30 35.2 Q13.4 34.2 14.8 27 Z M17.4 24 Q17.2 31.6 30 32.4 Q42.8 31.6 42.6 24 Q43.4 8.4 30 8.2 Q16.6 8.4 17.4 24 Z" fill="' + k.wrap + '" fill-rule="evenodd"/>'; },
+    },
+  };
+  // Covered heads take no hat or headphones; very tall hair takes no hat.
+  var NO_HAT = { 'afro': 1, 'curly': 1, 'bun': 1, 'mohawk': 1, 'headwrap': 1, 'hijab': 1 };
+  var COVERED = { 'headwrap': 1, 'hijab': 1 };
+
   var HATS = {
-    'top hat': function (a, b) { return '<rect x="20" y="-6" width="20" height="13" rx="1.5" fill="' + a + '"/><rect x="14" y="4" width="32" height="3.6" rx="1.8" fill="' + a + '"/><rect x="20" y="1" width="20" height="3" fill="' + b + '"/>'; },
-    'party hat': function (a, b) { return '<path d="M30 -10 L40 6.5 Q30 9.5 20 6.5 Z" fill="' + a + '"/><path d="M23.5 1.5 L36.5 1.5" stroke="' + b + '" stroke-width="1.8"/><circle cx="30" cy="-10" r="2.5" fill="' + b + '"/>'; },
-    'beanie': function (a, b) { return '<path d="M15.5 10 Q15 -1 30 -1 Q45 -1 44.5 10 Z" fill="' + a + '"/><rect x="14.5" y="8" width="31" height="4.6" rx="2.3" fill="' + b + '"/><circle cx="30" cy="-2.5" r="3.2" fill="' + b + '"/>'; },
-    'cowboy hat': function (a, b) { return '<ellipse cx="30" cy="6.5" rx="22" ry="3.6" fill="' + a + '"/><path d="M21 6 Q21 -4 30 -4 Q39 -4 39 6 Z" fill="' + a + '"/><rect x="21" y="2.8" width="18" height="2.4" fill="' + b + '"/>'; },
-    'propeller cap': function (a, b) { return '<path d="M16.5 9 Q30 -3 43.5 9 Z" fill="' + a + '"/><rect x="29" y="-4" width="2" height="6" fill="#333"/><path class="av-prop" d="M19 -5 Q30 -9 41 -5 Q30 -3 19 -5 Z" fill="' + b + '"/>'; },
-    'crown': function () { return '<path d="M17 8 L19 -2 L24 4 L30 -4.5 L36 4 L41 -2 L43 8 Z" fill="#ffcf3a" stroke="#c99700" stroke-width="1"/><circle cx="30" cy="3" r="1.8" fill="#ff5d73"/>'; },
-    'chef hat': function () { return '<g fill="#fff" stroke="#cfd6e2" stroke-width=".8"><circle cx="21" cy="0" r="6"/><circle cx="30" cy="-3.5" r="7"/><circle cx="39" cy="0" r="6"/><rect x="19" y="2" width="22" height="6" rx="1"/></g>'; },
-    'traffic cone': function () { return '<path d="M30 -10 L39 7 H21 Z" fill="#ff7a1a"/><path d="M25.8 0 H34.2" stroke="#fff" stroke-width="2.2"/><rect x="18" y="6" width="24" height="2.8" rx="1.4" fill="#ff7a1a"/>'; },
+    'beanie': function (a, b) { return '<path d="M15.5 11 Q15 -1 30 -1 Q45 -1 44.5 11 Z" fill="' + a + '"/><rect x="14.5" y="8.5" width="31" height="4.8" rx="2.4" fill="' + b + '"/><circle cx="30" cy="-2.5" r="3.2" fill="' + b + '"/>'; },
+    'baseball cap': function (a, b) { return '<path d="M16 11 Q16 -1.5 30 -1.5 Q44 -1.5 44 11 Z" fill="' + a + '"/><path d="M28 10 Q42 8.6 50 11.6 Q42 13.6 28 12.6 Z" fill="' + b + '"/><circle cx="30" cy="-1.2" r="1.4" fill="' + b + '"/>'; },
+    'bucket hat': function (a, b) { return '<path d="M19 9 Q19.6 -2 30 -2 Q40.4 -2 41 9 Z" fill="' + a + '"/><path d="M12.5 12.4 Q14 7.6 19 8 L41 8 Q46 7.6 47.5 12.4 Q30 9.8 12.5 12.4 Z" fill="' + a + '"/><rect x="19" y="5.4" width="22" height="2.4" fill="' + b + '"/>'; },
+    'beret': function (a) { return '<path d="M14 9.4 Q13 -1.6 31 -1.6 Q47.6 -0.6 45.6 8 Q40 11.2 30 10.6 Q19 11 14 9.4 Z" fill="' + a + '"/><rect x="29.2" y="-4.4" width="1.6" height="3.4" rx=".8" fill="' + a + '"/>'; },
+    'cowboy hat': function (a, b) { return '<ellipse cx="30" cy="7" rx="22" ry="3.6" fill="' + a + '"/><path d="M21 6.4 Q21 -4 30 -4 Q39 -4 39 6.4 Z" fill="' + a + '"/><rect x="21" y="3.2" width="18" height="2.4" fill="' + b + '"/>'; },
+    'top hat': function (a, b) { return '<rect x="20" y="-6" width="20" height="13" rx="1.5" fill="' + a + '"/><rect x="14" y="5" width="32" height="3.6" rx="1.8" fill="' + a + '"/><rect x="20" y="2" width="20" height="3" fill="' + b + '"/>'; },
+    'party hat': function (a, b) { return '<path d="M30 -10 L40 7 Q30 10 20 7 Z" fill="' + a + '"/><path d="M23.5 2 L36.5 2" stroke="' + b + '" stroke-width="1.8"/><circle cx="30" cy="-10" r="2.5" fill="' + b + '"/>'; },
+    'crown': function () { return '<path d="M18 9 L20 -1 L25 5 L30 -3.5 L35 5 L40 -1 L42 9 Z" fill="#ffcf3a" stroke="#c99700" stroke-width="1"/><circle cx="30" cy="4" r="1.8" fill="#ff5d73"/>'; },
   };
   var FACES = {
-    'sunglasses': function () { return '<rect x="18.2" y="14.8" width="10.6" height="7.2" rx="3" fill="#10131a"/><rect x="31.2" y="14.8" width="10.6" height="7.2" rx="3" fill="#10131a"/><path d="M28.8 17.4 H31.2" stroke="#10131a" stroke-width="1.5"/><path d="M20.5 17 L23 16.2" stroke="#fff" stroke-opacity=".5" stroke-width="1"/>'; },
-    'round glasses': function (a) { return '<g fill="none" stroke="' + a + '" stroke-width="1.5"><circle cx="24.5" cy="19" r="5"/><circle cx="35.5" cy="19" r="5"/><path d="M29.5 18.6 H30.5"/></g>'; },
-    'moustache': function () { return '<path d="M21.5 24.8 Q26 21.5 30 24.6 Q34 21.5 38.5 24.8 Q34.5 28.2 30 26 Q25.5 28.2 21.5 24.8 Z" fill="#3b2a20"/>'; },
-    'monocle': function () { return '<circle cx="35.5" cy="19" r="5.4" fill="none" stroke="#e0b030" stroke-width="1.4"/><path d="M40.5 21.5 Q44 30 41 40" fill="none" stroke="#e0b030" stroke-width=".9"/>'; },
-    'eyepatch': function () { return '<path d="M16 11.5 L44 26" stroke="#10131a" stroke-width="1.2"/><ellipse cx="24.5" cy="19" rx="4.6" ry="4" fill="#10131a"/>'; },
-    'clown nose': function () { return '<circle cx="30" cy="22.5" r="3.2" fill="#ff3b3b"/><circle cx="29" cy="21.5" r="1" fill="#fff" fill-opacity=".6"/>'; },
+    'sunglasses': function () { return '<rect x="18.4" y="16" width="10.4" height="6.6" rx="3" fill="#10131a"/><rect x="31.2" y="16" width="10.4" height="6.6" rx="3" fill="#10131a"/><path d="M28.8 18.4 H31.2" stroke="#10131a" stroke-width="1.5"/><path d="M20.6 18 L23 17.2" stroke="#fff" stroke-opacity=".5" stroke-width="1"/>'; },
+    'round glasses': function (a) { return '<g fill="none" stroke="' + a + '" stroke-width="1.4"><circle cx="24.5" cy="19.5" r="4.6"/><circle cx="35.5" cy="19.5" r="4.6"/><path d="M29.1 19.2 H30.9"/></g>'; },
+    'square glasses': function () { return '<g fill="none" stroke="#1b1e26" stroke-width="1.5"><rect x="19.6" y="15.8" width="9.6" height="7.4" rx="1.6"/><rect x="30.8" y="15.8" width="9.6" height="7.4" rx="1.6"/><path d="M29.2 18.6 H30.8"/></g>'; },
+    'cat-eye glasses': function (a) { return '<g fill="none" stroke="' + a + '" stroke-width="1.5"><path d="M19 17 Q24 14.4 29 16.6 Q29 23.4 24.2 23.4 Q19.4 23.4 19 17 Z"/><path d="M41 17 Q36 14.4 31 16.6 Q31 23.4 35.8 23.4 Q40.6 23.4 41 17 Z"/><path d="M29 18 H31"/></g>'; },
+    'moustache': function (a, b, k) { return '<path d="M22.6 27 Q26.4 24.2 30 26.4 Q33.6 24.2 37.4 27 Q34 29.4 30 27.8 Q26 29.4 22.6 27 Z" fill="' + k.hair + '"/>'; },
+    'freckles': function (a, b, k) { return '<g fill="' + k.shade + '"><circle cx="21" cy="24" r=".7"/><circle cx="23" cy="25.2" r=".6"/><circle cx="20.4" cy="26" r=".55"/><circle cx="39" cy="24" r=".7"/><circle cx="37" cy="25.2" r=".6"/><circle cx="39.6" cy="26" r=".55"/></g>'; },
   };
   var NECKS = {
-    'bow tie': function (a, b) { return '<path d="M30 34.5 L22.5 30.5 V38.5 Z M30 34.5 L37.5 30.5 V38.5 Z" fill="' + a + '"/><circle cx="30" cy="34.5" r="2" fill="' + b + '"/>'; },
-    'necktie': function (a) { return '<path d="M28 33 H32 L33.4 36.5 L30 53 L26.6 36.5 Z" fill="' + a + '"/>'; },
-    'scarf': function (a, b) { return '<rect x="15" y="31" width="30" height="6.4" rx="3.2" fill="' + a + '"/><rect x="35" y="34" width="5.4" height="15" rx="2.7" fill="' + a + '"/><path d="M36.5 41 H39 M36.5 45 H39" stroke="' + b + '" stroke-width="1.4"/>'; },
-    'medal': function (a) { return '<path d="M25.5 31.5 L30 39 L34.5 31.5" fill="none" stroke="' + a + '" stroke-width="2"/><circle cx="30" cy="42" r="3.6" fill="#ffcf3a" stroke="#c99700" stroke-width=".9"/>'; },
+    'bow tie': function (a, b) { return '<path d="M30 35 L22.5 31 V39 Z M30 35 L37.5 31 V39 Z" fill="' + a + '"/><circle cx="30" cy="35" r="2" fill="' + b + '"/>'; },
+    'necktie': function (a) { return '<path d="M28 33.5 H32 L33.4 37 L30 52 L26.6 37 Z" fill="' + a + '"/>'; },
+    'scarf': function (a, b) { return '<rect x="15.5" y="31" width="29" height="6.4" rx="3.2" fill="' + a + '"/><rect x="35" y="34" width="5.4" height="15" rx="2.7" fill="' + a + '"/><path d="M36.5 41 H39 M36.5 45 H39" stroke="' + b + '" stroke-width="1.4"/>'; },
+    'medal': function (a) { return '<path d="M25.5 32 L30 39.5 L34.5 32" fill="none" stroke="' + a + '" stroke-width="2"/><circle cx="30" cy="42.5" r="3.6" fill="#ffcf3a" stroke="#c99700" stroke-width=".9"/>'; },
+    'chain': function () { return '<path d="M23 33 Q30 41 37 33" fill="none" stroke="#e8c45a" stroke-width="1.3" stroke-dasharray="1.4 .8"/>'; },
+  };
+  // Tops: the guest's colour (CSS var --av) is the shirt. a/b are accent colours; k carries skin and the like.
+  var TOPS = {
+    'tee': function () { return '<path d="M26 33.2 Q30 36.4 34 33.2" fill="none" stroke="#000" stroke-opacity=".22" stroke-width="1.1"/>'; },
+    'hoodie': function (a, b) { return '<path d="M19.5 33.5 Q30 41 40.5 33.5 Q37 31 30 31 Q23 31 19.5 33.5 Z" fill="#000" fill-opacity=".18"/><path d="M27.4 35.6 V42 M32.6 35.6 V42" stroke="#f4f4f0" stroke-width=".9" stroke-linecap="round"/><rect x="22" y="47" width="16" height="7" rx="3" fill="#000" fill-opacity=".14"/>'; },
+    'stripes': function (a, b) { return '<g fill="' + b + '" fill-opacity=".75"><rect x="16.2" y="38" width="27.6" height="2.4"/><rect x="16.2" y="43.4" width="27.6" height="2.4"/><rect x="16.2" y="48.8" width="27.6" height="2.4"/><rect x="17" y="54.2" width="26" height="2.4"/></g>'; },
+    'jacket': function (a, b, k) { return '<path d="M16 41 Q16 32 26 32.2 L27.6 59 L20 59 Q16 59 16 53 Z" fill="' + k.jacket + '"/><path d="M44 41 Q44 32 34 32.2 L32.4 59 L40 59 Q44 59 44 53 Z" fill="' + k.jacket + '"/><path d="M26 32.2 L29 40 M34 32.2 L31 40" stroke="#000" stroke-opacity=".25" stroke-width="1"/>'; },
+    'sweater': function (a, b) { return '<path d="M24.6 32.4 Q30 37.4 35.4 32.4" fill="none" stroke="' + b + '" stroke-width="2.2"/><rect x="16.2" y="54.6" width="27.6" height="3.4" rx="1.6" fill="#000" fill-opacity=".16"/>'; },
+    'tank': function (a, b, k) { return '<path d="M16 37 Q16 32 22 32 L24.6 32 Q30 39 35.4 32 L38 32 Q44 32 44 37 L40.6 37 L40.6 34 Q30 43 19.4 34 L19.4 37 Z" fill="' + k.skin + '"/>'; },
   };
   // Legs: each leg is a group so the walking and dancing animations (on .av-leg-l / .av-leg-r) move the trousers with it.
+  function shoe(x, k) { return '<path d="M' + (x - 1) + ' 75.4 H' + (x + 7.6) + ' Q' + (x + 10.6) + ' 75.6 ' + (x + 10.6) + ' 78.4 V79.6 H' + (x - 1) + ' Z" fill="' + k.shoes + '"/>'; }
   var LEGS = {
-    'bare': function (side) { return '<rect class="av-limb" x="' + side.x + '" y="52" width="7.5" height="26" rx="3.75"/>'; },
-    'baggy jeans': function (side) { return '<rect x="' + (side.x - 3.2) + '" y="52" width="13.9" height="27" rx="4.5" fill="#3f5f9a"/><rect x="' + (side.x - 3.2) + '" y="74.5" width="13.9" height="4.5" rx="2" fill="#2f4a7c"/><path d="M' + (side.x + 3.75) + ' 56 V70" stroke="#5878b4" stroke-width="1" stroke-opacity=".7"/>'; },
-    'shorts': function (side, a) { return '<rect class="av-limb" x="' + side.x + '" y="52" width="7.5" height="26" rx="3.75"/><rect x="' + (side.x - 1.6) + '" y="51" width="10.7" height="13" rx="3" fill="' + a + '"/>'; },
-    'odd socks': function (side, a, b) { return '<rect class="av-limb" x="' + side.x + '" y="52" width="7.5" height="26" rx="3.75"/><rect x="' + (side.x - .3) + '" y="68" width="8.1" height="10" rx="2.5" fill="' + (side.left ? a : b) + '"/><path d="M' + (side.x - .3) + ' 71 H' + (side.x + 7.8) + '" stroke="#fff" stroke-opacity=".7" stroke-width="1.2"/>'; },
+    'trousers': function (side, a, b, k) { return '<rect x="' + side.x + '" y="54" width="7.5" height="23" rx="3" fill="' + k.pants + '"/>' + shoe(side.x, k); },
+    'baggy jeans': function (side, a, b, k) { return '<rect x="' + (side.x - 1.6) + '" y="54" width="10.7" height="23.4" rx="3.6" fill="#3f5f9a"/><rect x="' + (side.x - 1.6) + '" y="73.4" width="10.7" height="3.6" rx="1.6" fill="#2f4a7c"/><path d="M' + (side.x + 3.75) + ' 58 V71" stroke="#5878b4" stroke-width="1" stroke-opacity=".7"/>' + shoe(side.x, k); },
+    'shorts': function (side, a, b, k) { return '<rect x="' + side.x + '" y="54" width="7.5" height="23" rx="3.4" fill="' + k.skin + '"/><rect x="' + (side.x - 1.4) + '" y="53" width="10.3" height="11.5" rx="3" fill="' + k.pants + '"/>' + shoe(side.x, k); },
+    'odd socks': function (side, a, b, k) { return '<rect x="' + side.x + '" y="54" width="7.5" height="23" rx="3.4" fill="' + k.skin + '"/><rect x="' + (side.x - 1.4) + '" y="53" width="10.3" height="11.5" rx="3" fill="' + k.pants + '"/><rect x="' + (side.x - .2) + '" y="68.4" width="7.9" height="7.6" rx="1.6" fill="' + (side.left ? a : b) + '"/><path d="M' + (side.x - .2) + ' 70.6 H' + (side.x + 7.7) + '" stroke="#fff" stroke-opacity=".7" stroke-width="1.1"/>' + shoe(side.x, k); },
+    'leggings': function (side, a, b, k) { return '<rect x="' + side.x + '" y="54" width="7.5" height="23" rx="3.2" fill="' + b + '"/>' + shoe(side.x, k); },
   };
+  // How often each hair style turns up: everyday cuts most, the loud ones now and then.
+  var HAIR_WEIGHT = { 'short': 3, 'side part': 2, 'long': 3, 'bob': 2, 'curly': 2, 'afro': 2, 'braids': 2, 'locs': 2, 'bun': 2, 'ponytail': 2, 'buzz': 2, 'bald': 1.2, 'hijab': 1.2, 'headwrap': 1, 'mohawk': .5 };
+  function pickWeighted(r, w) { var keys = Object.keys(w), total = 0, i; for (i = 0; i < keys.length; i++) total += w[keys[i]]; var at = r() * total; for (i = 0; i < keys.length; i++) { at -= w[keys[i]]; if (at < 0) return keys[i]; } return keys[keys.length - 1]; }
   function pickFrom(r, obj) { var k = Object.keys(obj); return k[Math.floor(r() * k.length)]; }
-  /** A guest's random look, fixed by their id: { hat, face, neck, legs, colors } (a missing piece is null). */
+  function pickArr(r, arr) { return arr[Math.floor(r() * arr.length)]; }
+  /** A guest's look, fixed by their id: { skin, hair, hairColor, beard, top, hat, face, neck, legs, phones, colors } (a missing piece is null). */
   function outfitFor(id) {
     var r = rng(hash('look:' + id)), col = function () { return PALETTE[Math.floor(r() * PALETTE.length)]; };
-    var o = { hat: r() < 0.45 ? pickFrom(r, HATS) : null, face: r() < 0.25 ? pickFrom(r, FACES) : null, neck: r() < 0.15 ? pickFrom(r, NECKS) : null, legs: pickFrom(r, LEGS), colors: [col(), col()] };
+    var skin = Math.floor(r() * SKINS.length), hair = pickWeighted(r, HAIR_WEIGHT), hairColor = r() < 0.08 ? pickArr(r, DYED) : pickArr(r, HAIR_COLORS);
+    var o = {
+      skin: skin, hair: hair, hairColor: hairColor, beard: !COVERED[hair] && r() < 0.14 ? (r() < 0.55 ? 'beard' : 'stubble') : null,
+      top: pickFrom(r, TOPS), hat: r() < 0.3 ? pickFrom(r, HATS) : null, face: r() < 0.25 ? pickFrom(r, FACES) : null, neck: r() < 0.15 ? pickFrom(r, NECKS) : null,
+      legs: pickFrom(r, LEGS), phones: r() < 0.3, colors: [col(), col()], pants: pickArr(r, PANTS), shoes: pickArr(r, SHOES), wrap: col(), jacket: pickArr(r, PANTS),
+    };
     if (o.colors[0] === o.colors[1]) o.colors[1] = PALETTE[(PALETTE.indexOf(o.colors[0]) + 3) % PALETTE.length];
+    if (o.wrap === '#f4f4f0' || o.wrap === '#2b2f3a') o.wrap = o.colors[0] === '#f4f4f0' ? '#5b8cff' : o.colors[0];
+    if (NO_HAT[hair]) o.hat = null;          // keeps the hat rate a light touch: tall hair and covered heads go without
+    if (COVERED[hair]) o.phones = false;
     return o;
   }
   function svgFor(o) {
-    var a = o.colors[0], b = o.colors[1];
-    var leg = function (cls, side) { return '<g class="av-leg ' + cls + '">' + LEGS[o.legs](side, a, b) + '</g>'; };
+    var a = o.colors[0], b = o.colors[1], tone = SKINS[o.skin] || SKINS[0], hc = o.hairColor || '#2b1b12';
+    var natural = DYED.indexOf(hc) < 0 ? hc : '#2b1b12';   // dyed hair, natural brows and beard
+    var k = { skin: tone.skin, shade: tone.shade, ink: tone.ink, hair: DYED.indexOf(hc) < 0 ? hc : '#2b1b12', pants: o.pants || '#2b3346', shoes: o.shoes || '#f4f4f0', wrap: o.wrap || a, jacket: o.jacket || '#2b3346' };
+    var hairStyle = HAIR[o.hair] || HAIR.short, covered = !!COVERED[o.hair];
+    var legsFn = LEGS[o.legs] || LEGS.trousers, topFn = TOPS[o.top] || TOPS.tee;
+    var leg = function (cls, side) { return '<g class="av-leg ' + cls + '">' + legsFn(side, a, b, k) + '</g>'; };
+    var sleeve = o.top === 'tank' ? k.skin : o.top === 'jacket' ? k.jacket : null;   // null: the shirt colour (CSS)
+    var arm = function (cls, x) {
+      return '<g class="av-arm ' + cls + '"><rect class="' + (sleeve ? '' : 'av-sleeve') + '" x="' + x + '" y="34" width="6.6" height="17" rx="3.3"' + (sleeve ? ' fill="' + sleeve + '"' : '') + '/>' +
+        '<circle cx="' + (x + 3.3) + '" cy="53" r="3.3" fill="' + k.skin + '"/></g>';
+    };
+    var beard = o.beard === 'beard' ? '<path d="M16.6 22 Q17 34.6 30 35 Q43 34.6 43.4 22 Q41 29 36 28.6 Q30 31.4 24 28.6 Q19 29 16.6 22 Z" fill="' + natural + '"/>'
+      : o.beard === 'stubble' ? '<path d="M17.4 23 Q18 33.6 30 34 Q42 33.6 42.6 23 Q40 30.6 30 31.4 Q20 30.6 17.4 23 Z" fill="' + natural + '" fill-opacity=".28"/>' : '';
     return '<svg viewBox="0 0 60 84" aria-hidden="true" focusable="false">' +
     '<ellipse class="av-shadow" cx="30" cy="80" rx="16" ry="3.2"/>' +
     '<g class="av-legs">' + leg('av-leg-l', { x: 21, left: true }) + leg('av-leg-r', { x: 31.5, left: false }) + '</g>' +
     '<g class="av-figure">' +
-      '<rect class="av-torso" x="16" y="32" width="28" height="28" rx="12"/>' +
-      (o.neck ? '<g class="av-acc av-neck">' + NECKS[o.neck](a, b) + '</g>' : '') +
-      '<rect class="av-limb av-arm av-arm-l" x="9.5" y="35" width="6.5" height="22" rx="3.25"/><rect class="av-limb av-arm av-arm-r" x="44" y="35" width="6.5" height="22" rx="3.25"/>' +
+      '<rect x="26" y="28" width="8" height="7" fill="' + k.shade + '"/>' +
+      '<rect class="av-torso" x="16" y="32" width="28" height="27" rx="10"/>' +
+      '<g class="av-top">' + topFn(a, b, k) + '</g>' +
+      (o.neck ? '<g class="av-acc av-neck">' + NECKS[o.neck](a, b, k) + '</g>' : '') +
+      arm('av-arm-l', 9.6) + arm('av-arm-r', 43.8) +
       '<g class="av-head">' +
-        '<circle class="av-face" cx="30" cy="20" r="15"/>' +
-        '<g class="av-cheeks"><circle cx="20.5" cy="25" r="2.6"/><circle cx="39.5" cy="25" r="2.6"/></g>' +
-        '<g class="av-eyes"><ellipse cx="24.5" cy="19" rx="2.1" ry="2.9"/><ellipse cx="35.5" cy="19" rx="2.1" ry="2.9"/></g>' +
-        '<g class="av-eyes-closed"><path d="M21.8 19.5 Q24.5 22 27.2 19.5"/><path d="M32.8 19.5 Q35.5 22 38.2 19.5"/></g>' +
-        '<g class="av-brows"><path d="M21 14.5 L27.5 16.8"/><path d="M39 14.5 L32.5 16.8"/></g>' +
-        '<path class="av-m av-m-grin" d="M23.5 25 Q30 34 36.5 25 Z"/>' +
-        '<path class="av-m av-m-smile" d="M24.5 25.5 Q30 30.5 35.5 25.5"/>' +
-        '<path class="av-m av-m-flat" d="M25.5 27.5 H34.5"/>' +
-        '<path class="av-m av-m-frown" d="M24.5 29.5 Q30 24 35.5 29.5"/>' +
-        (o.face ? '<g class="av-acc av-face-acc">' + FACES[o.face](a, b) + '</g>' : '') +
-        '<path class="av-phones-band" d="M14.2 19 C14.2 3 45.8 3 45.8 19"/>' +
-        '<rect class="av-phones-pad" x="11" y="15.5" width="6" height="11" rx="3"/><rect class="av-phones-pad" x="43" y="15.5" width="6" height="11" rx="3"/>' +
-        (o.hat ? '<g class="av-acc av-hat">' + HATS[o.hat](a, b) + '</g>' : '') +
+        '<g class="av-hair-back">' + hairStyle.back(hc, k) + '</g>' +
+        (covered ? '' : '<circle cx="16.2" cy="21" r="2.8" fill="' + k.skin + '"/><circle cx="43.8" cy="21" r="2.8" fill="' + k.skin + '"/>') +
+        '<circle class="av-face" cx="30" cy="20" r="14" fill="' + k.skin + '"/>' +
+        '<g class="av-cheeks"><circle cx="21" cy="25" r="2.4"/><circle cx="39" cy="25" r="2.4"/></g>' +
+        beard +
+        '<g class="av-eyes"><ellipse cx="24.5" cy="19.6" rx="2.5" ry="2.8" fill="#fff"/><ellipse cx="35.5" cy="19.6" rx="2.5" ry="2.8" fill="#fff"/>' +
+          '<circle cx="24.8" cy="20.2" r="1.6" fill="#1a120e"/><circle cx="35.8" cy="20.2" r="1.6" fill="#1a120e"/><circle cx="25.3" cy="19.5" r=".5" fill="#fff"/><circle cx="36.3" cy="19.5" r=".5" fill="#fff"/></g>' +
+        '<g class="av-eyes-closed"><path d="M22 20 Q24.5 22.4 27 20"/><path d="M33 20 Q35.5 22.4 38 20"/></g>' +
+        '<g class="av-brows-n" stroke="' + natural + '"><path d="M21.6 15.2 Q24.4 14 27.2 15"/><path d="M32.8 15 Q35.6 14 38.4 15.2"/></g>' +
+        '<g class="av-brows" stroke="' + natural + '"><path d="M21.4 14.4 L27.4 16.6"/><path d="M38.6 14.4 L32.6 16.6"/></g>' +
+        '<path d="M30 21.6 Q31.2 23.6 29.6 24.2" fill="none" stroke="' + k.shade + '" stroke-width="1.1" stroke-linecap="round"/>' +
+        '<path class="av-m av-m-grin" d="M24.6 26 Q30 33.6 35.4 26 Z"/><path d="M25.6 26.6 H34.4 Q34 28 33 28.4 H27 Q26 28 25.6 26.6 Z" fill="#fff" class="av-m av-m-teeth"/>' +
+        '<path class="av-m av-m-smile" d="M25.4 26.4 Q30 30.6 34.6 26.4"/>' +
+        '<path class="av-m av-m-flat" d="M26.4 28 H33.6"/>' +
+        '<path class="av-m av-m-frown" d="M25.4 29.8 Q30 25.4 34.6 29.8"/>' +
+        '<g class="av-hair-front">' + hairStyle.front(hc, k) + '</g>' +
+        (o.face ? '<g class="av-acc av-face-acc">' + FACES[o.face](a, b, k) + '</g>' : '') +
+        (o.phones ? '<path class="av-phones-band" d="M14.6 20 C14.6 2.4 45.4 2.4 45.4 20"/><rect class="av-phones-pad" x="11.6" y="16" width="6" height="10.4" rx="3"/><rect class="av-phones-pad" x="42.4" y="16" width="6" height="10.4" rx="3"/>' : '') +
+        (o.hat ? '<g class="av-acc av-hat">' + HATS[o.hat](a, b, k) + '</g>' : '') +
       '</g>' +
     '</g></svg>';
   }
@@ -352,8 +467,9 @@
       var el = document.createElement('div'); el.className = 'av'; el.tabIndex = 0; el.setAttribute('role', 'img');
       el.style.setProperty('--d', (-Math.random() * 4).toFixed(2) + 's');
       var flip = document.createElement('div'); flip.className = 'av-flip'; var look = outfitFor(e.id); flip.innerHTML = svgFor(look);   // markup built from constants only, no user text
-      el.setAttribute('data-look', [look.hat, look.face, look.neck, look.legs].filter(Boolean).join(', '));
-      if (look.hat) el.classList.add('has-hat');   // the name tag rides a little higher so hats do not cover it
+      el.setAttribute('data-look', [look.hair + ' hair', look.top, look.hat, look.face, look.neck, look.legs].filter(Boolean).join(', '));
+      if (look.hat || NO_HAT[look.hair]) el.classList.add('has-hat');
+      el.style.setProperty('--ink', (SKINS[look.skin] || SKINS[0]).ink);   // the name tag rides a little higher so hats do not cover it
       var fx = document.createElement('div'); fx.className = 'av-fx'; fx.setAttribute('aria-hidden', 'true');
       fx.innerHTML = '<span class="fx-note n1">♪</span><span class="fx-note n2">♫</span><span class="fx-cloud"><i></i><i></i></span><span class="fx-z z1">z</span><span class="fx-z z2">Z</span>';
       var tip = document.createElement('div'); tip.className = 'av-tip'; tip.setAttribute('aria-hidden', 'true'); tip.setAttribute('data-place', 'top');
@@ -493,5 +609,5 @@
     return { update: update, layout: layout, setEnabled: setEnabled, setFight: setFight, spotlight: spotlight };
   }
 
-  return { mood: mood, outfitFor: outfitFor, svgFor: svgFor, trendSVG: trendSVG, trendDir: trendDir, LOOKS: { hats: Object.keys(HATS), faces: Object.keys(FACES), necks: Object.keys(NECKS), legs: Object.keys(LEGS) }, create: create, LABELS: LABELS, isWeenArtist: isWeenArtist, hpTone: hpTone, fightStatus: fightStatus };
+  return { mood: mood, outfitFor: outfitFor, svgFor: svgFor, trendSVG: trendSVG, trendDir: trendDir, LOOKS: { hats: Object.keys(HATS), faces: Object.keys(FACES), necks: Object.keys(NECKS), legs: Object.keys(LEGS), hair: Object.keys(HAIR), tops: Object.keys(TOPS), skins: SKINS.length }, create: create, LABELS: LABELS, isWeenArtist: isWeenArtist, hpTone: hpTone, fightStatus: fightStatus };
 });
