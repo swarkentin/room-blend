@@ -5,7 +5,7 @@ process.env.DATABASE_URL = 'memory://accounts-test';
 process.env.SESSION_SECRET = 'test-secret-for-accounts-0123456789abcdef';
 process.env.OWNED_ROOM_DAYS = '30';
 // This suite creates more rooms than the production per-IP hourly allowance.
-process.env.ROOMS_PER_IP_HOUR = '30';
+process.env.ROOMS_PER_IP_HOUR = '40';
 const http = require('http');
 const assert = require('assert');
 const App = require('../server.js');
@@ -152,6 +152,42 @@ const newRoom = async (who) => { const r = (await req('POST', '/api/rooms', unde
   await fb(k3);
   assert.deepStrictEqual(await lookup(k1), [v], 'a second account confirms it');
   ok('catalogue votes count per account, not per room');
+
+  // ---- house playlists: a library kept by the account ----
+  const P = '/api/me/playlists';
+  assert.strictEqual((await req('GET', P)).status, 401, 'signed out: sign in first');
+  assert.deepStrictEqual((await req('GET', P, null, as('pam'))).json, { playlists: [] });
+  const tracks = [{ title: 'Schism', artist: 'TOOL', id: 'dz:1', artwork: 'https://e-cdns-images.dzcdn.net/images/cover/a/250x250.jpg', duration: 403 }, { title: 'So What', artist: 'Miles Davis', genres: ['jazz'] }, { title: '', artist: 'junk' }];
+  assert.strictEqual((await req('POST', P, { name: 'Patio', songs: tracks }, { ...as('pam'), origin: 'https://evil.example' })).status, 403, 'cross-site writes are refused');
+  const made = await req('POST', P, { name: 'Friday patio', songs: tracks }, as('pam'));
+  assert.strictEqual(made.status, 201); assert.strictEqual(made.json.playlist.count, 2, 'junk songs are dropped');
+  const plId = made.json.playlist.id;
+  const empty = await req('POST', P, { name: '' }, as('pam'));
+  assert.strictEqual(empty.status, 201); assert.deepStrictEqual([empty.json.playlist.name, empty.json.playlist.count], ['House playlist', 0], 'a new, empty playlist gets a default name');
+  const got = (await req('GET', P + '/' + plId, null, as('pam'))).json.playlist;
+  assert.deepStrictEqual(got.songs.map((x) => x.title), ['Schism', 'So What']); assert.strictEqual(got.songs[0].id, 'dz:1');
+  assert.strictEqual((await req('GET', P + '/' + plId, null, as('quin'))).status, 404, "another account cannot see it");
+  assert.strictEqual((await req('PUT', P + '/' + plId, { name: 'Stolen', songs: [] }, as('quin'))).status, 404, 'or change it');
+  const renamed = await req('PUT', P + '/' + plId, { name: 'Friday patio, late', songs: [...tracks, { title: 'Hurt', artist: 'Johnny Cash' }] }, as('pam'));
+  assert.strictEqual(renamed.status, 200); assert.strictEqual(renamed.json.playlist.count, 3);
+  assert.deepStrictEqual((await req('GET', P, null, as('pam'))).json.playlists.map((x) => x.name), ['Friday patio, late', 'House playlist']);
+  assert.strictEqual((await req('GET', P + '/nope', null, as('pam'))).status, 404);
+  assert.strictEqual((await req('DELETE', P + '/' + empty.json.playlist.id, null, as('quin'))).status, 404);
+  assert.strictEqual((await req('DELETE', P + '/' + empty.json.playlist.id, null, as('pam'))).status, 200);
+  assert.strictEqual((await req('GET', P, null, as('pam'))).json.playlists.length, 1);
+  ok('house playlists: an account keeps a library of them, private to it, created, renamed, refilled and deleted');
+
+  // A playlist from the library goes into a room: the room keeps its own copy, and the host view carries only its summary.
+  const pr = await newRoom('pam');
+  const full = (await req('GET', P + '/' + plId, null, as('pam'))).json.playlist;
+  assert.strictEqual((await req('POST', `/api/rooms/${pr.code}/host/house`, { enabled: true, only: true, playlist: { id: full.id, name: full.name, songs: full.songs } }, pr.H)).status, 200);
+  const house = (await req('GET', `/api/rooms/${pr.code}/host/house`, null, pr.H)).json.house;
+  assert.strictEqual(house.playlist.id, plId); assert.strictEqual(house.playlist.songs.length, 3); assert.strictEqual(house.only, true);
+  assert.strictEqual((await req('GET', `/api/rooms/${pr.code}/host/house`)).status, 401, 'only the host reads it');
+  const hv = rooms.get(pr.code).hostView();
+  assert.deepStrictEqual(hv.house.playlist, { id: plId, name: 'Friday patio, late', count: 3 });
+  assert.ok(['Schism', 'So What', 'Hurt'].includes(hv.now.track.title), 'the room plays from the playlist: ' + hv.now.track.title);
+  ok('a library playlist set on a room plays from it; the host reads the whole list, the live view carries only its name and size');
 
   console.log(`\n${passed} account tests passed`);
   App.server.close(); setTimeout(() => process.exit(0), 50).unref();

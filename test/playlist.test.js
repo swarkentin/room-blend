@@ -1,0 +1,124 @@
+'use strict';
+// House playlists: the host's own songs, which the guests' tastes put in order.
+const assert = require('assert');
+const { Room } = require('../lib/room');
+const Engine = require('../lib/engine');
+let n = 0; const ok = (s) => { n++; console.log('  ok  ' + s); };
+const mk = () => { const r = new Room('PLAYL', 'p'.repeat(32)); r.opts.settle = 0; return r; };
+const key = (t) => Engine.songKey(t.title, t.artist);
+
+// Twelve songs, half jazz and half metal, made up so they cannot collide with the built-in list.
+const jazz = Array.from({ length: 6 }, (_, i) => ({ title: 'Blue Lantern ' + i, artist: 'Ora Quintet ' + i, genres: ['jazz'] }));
+const metal = Array.from({ length: 6 }, (_, i) => ({ title: 'Iron Tide ' + i, artist: 'Grimhold ' + i, genres: ['metal'] }));
+const playlist = { name: 'Friday patio', songs: [...metal, ...jazz] };
+const inList = new Set(playlist.songs.map(key));
+
+// ---- cleaning
+{
+  const r = mk();
+  r.setHouse({ enabled: true, playlist: { id: 'pl_1', name: '  Friday <b>patio</b> ', songs: [
+    { title: 'A', artist: 'B', id: 'dz:12', artwork: 'https://e-cdns-images.dzcdn.net/images/cover/x/250x250.jpg', duration: 201.4, genres: ['jazz', 'not-a-genre'] },
+    { title: 'a', artist: 'b' }, // the same song
+    { title: '', artist: 'Nobody' }, { title: 'C', artist: 'D', id: '../../x', artwork: 'javascript:alert(1)', duration: -5 }, 'junk',
+  ] } });
+  const pl = r.house.playlist;
+  assert.strictEqual(pl.id, 'pl_1'); assert.strictEqual(pl.name, 'Friday bpatio/b');
+  assert.deepStrictEqual(pl.songs, [
+    { title: 'A', artist: 'B', id: 'dz:12', artwork: 'https://e-cdns-images.dzcdn.net/images/cover/x/250x250.jpg', duration: 201, genres: ['jazz'] },
+    { title: 'C', artist: 'D' },
+  ]);
+  const big = mk(); big.setHouse({ enabled: true, playlist: { songs: Array.from({ length: 700 }, (_, i) => ({ title: 'S' + i, artist: 'A' })) } });
+  assert.strictEqual(big.house.playlist.songs.length, 500);
+  const none = mk(); none.setHouse({ enabled: true, playlist: { songs: [] }, only: true });
+  assert.strictEqual(none.house.playlist, null); assert.strictEqual(none.house.only, false, '"only" needs a playlist');
+  ok('a playlist keeps clean titles, Deezer ids, covers, lengths and room genres; duplicates and junk are dropped; 500 songs at most');
+}
+
+// ---- nobody here: the playlist plays
+{
+  const r = mk();
+  r.setHouse({ enabled: true, playlist, only: true });
+  assert.ok(r.nowItem, 'music starts'); assert.ok(inList.has(key(r.nowItem.track)));
+  assert.ok(r.queue.every((q) => inList.has(key(q.track))), 'only playlist songs are lined up');
+  assert.strictEqual(r.catalog.tracks.length, 12);
+  const v = r.hostView();
+  assert.deepStrictEqual(v.house.playlist, { id: null, name: 'Friday patio', count: 12 }); assert.strictEqual(v.house.only, true);
+  assert.ok(!JSON.stringify(v).includes('Iron Tide 3') || v.queue.some((q) => /Iron Tide 3/.test(q.track.title)) || /Iron Tide 3/.test(v.now && v.now.track.title), 'the host view carries a summary, not the whole list');
+  ok('with nobody here, the room plays from the playlist only, and the host view carries just its name and size');
+}
+
+// ---- guests put the playlist in order
+{
+  const r = mk();
+  r.setHouse({ enabled: true, playlist, only: true, mode: 'always' });
+  r.addGuest('Ana', ['jazz'], { immediate: true });
+  const upcoming = r.queue.map((q) => q.track);
+  assert.ok(upcoming.length >= 3 && upcoming.every((t) => inList.has(key(t))), 'still only playlist songs');
+  const jazzy = upcoming.filter((t) => t.genres.includes('jazz')).length;
+  assert.ok(jazzy > upcoming.length / 2, `a jazz fan pulls the playlist's jazz forward: ${jazzy} of ${upcoming.length}`);
+  ok("a guest's genres decide which playlist songs come first, and nothing outside the playlist plays");
+
+  const g = r.addGuest('Ben', [], { immediate: true, songs: [{ title: 'Take Five', artist: 'Dave Brubeck' }] });
+  assert.ok(g);
+  assert.ok(r.catalog.tracks.some((t) => t.title === 'Take Five'), "a song a guest named still gets in, even in 'only the playlist' mode");
+  assert.strictEqual(r.catalog.tracks.length, 13);
+  ok("songs guests name are added to an 'only the playlist' room, and nothing else is");
+}
+
+// ---- mixed: the playlist joins the room's other music
+{
+  const r = mk();
+  r.setHouse({ enabled: true, playlist, mode: 'always' });
+  assert.ok(r.catalog.tracks.length > 1000, 'the built-in songs are still there');
+  assert.ok(playlist.songs.every((s) => r.catalog.tracks.some((t) => key(t) === key(s))));
+  r.addGuest('Cy', ['rock'], { immediate: true });
+  for (let i = 0; i < 12; i++) r.advance();
+  assert.ok(r.history.some((h) => inList.has(key(h.track))), 'the house still gets its turns, from its playlist');
+  assert.ok(r.history.some((h) => !inList.has(key(h.track))), 'and the guest hears other music too');
+  ok('in mixed mode the playlist is added to the room\'s music, and the house plays its songs on its turns');
+}
+
+// ---- genres learned for songs that arrived without any
+{
+  const r = mk();
+  r.setHouse({ enabled: true, only: true, playlist: { songs: [{ title: 'Unknown One', artist: 'Mystery Band' }, { title: 'Unknown Two', artist: 'Mystery Band' }, { title: 'Tagged', artist: 'Known', genres: ['blues'] }] } });
+  assert.deepStrictEqual(r.untaggedPlaylistArtists(), ['Mystery Band']);
+  assert.ok(r.catalog.tracks.find((t) => t.title === 'Unknown One').genres.length === 0);
+  assert.strictEqual(r.setArtistTags('Mystery Band', ['metal', 'nonsense', 'rock']), true);
+  assert.strictEqual(r.setArtistTags('Mystery Band', ['metal', 'rock']), false, 'no change, no rebuild');
+  r.rebuildCatalog();
+  assert.deepStrictEqual(r.catalog.tracks.find((t) => t.title === 'Unknown One').genres, ['metal', 'rock']);
+  assert.deepStrictEqual(r.untaggedPlaylistArtists(), []);
+  ok('playlist songs without genres take their artist\'s genres once the server has looked them up');
+
+  const t = mk(); assert.strictEqual(t.restoreSnapshot(JSON.parse(JSON.stringify(r.snapshot()))), true);
+  assert.deepStrictEqual(t.house, r.house); assert.deepStrictEqual([...t.artistTags], [...r.artistTags]);
+  assert.deepStrictEqual(t.catalog.tracks.find((x) => x.title === 'Unknown One').genres, ['metal', 'rock']);
+  ok('the playlist and the learned genres are saved with the room and restored');
+}
+
+// ---- a host playing their own files: the playlist picks out what they have
+{
+  const r = mk();
+  r.setLibrary('local', 'My files', [
+    { id: 'f1', title: 'Iron Tide 0', artist: 'Grimhold 0', genres: ['metal'] }, { id: 'f2', title: 'Blue Lantern 1', artist: 'Ora Quintet 1', genres: ['jazz'] },
+    { id: 'f3', title: 'Not In The List', artist: 'Someone', genres: ['pop'] },
+  ]);
+  r.setHouse({ enabled: true, playlist, only: true });
+  assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title).sort(), ['Blue Lantern 1', 'Iron Tide 0']);
+  r.setHouse({ only: false });
+  assert.strictEqual(r.catalog.tracks.length, 3, 'mixed mode keeps the whole library');
+  ok("with the host's own files, 'only the playlist' plays the playlist songs they have");
+}
+
+// ---- turning the house off takes the playlist songs out
+{
+  const r = mk();
+  r.setHouse({ enabled: true, playlist, only: true });
+  r.setHouse({ enabled: false });
+  assert.ok(r.catalog.tracks.length > 1000 && !r.catalog.tracks.some((t) => t.title === 'Iron Tide 0'));
+  assert.ok(r.house.playlist, 'the playlist is kept for next time');
+  ok('turning house picks off returns the room to its usual music, and keeps the playlist for next time');
+}
+
+console.log(n + ' playlist checks passed');

@@ -11,6 +11,8 @@ interface Track {
   eras?: string[];
   /** Optional album artwork supplied by the connected music provider. */
   artwork?: string;
+  /** Set on songs that came from the host's house playlist. */
+  house?: boolean;
   /** Short list of genre tags the song is tagged with by the host's library or the service. */
   src?: string;
 }

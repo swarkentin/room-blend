@@ -140,6 +140,21 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   assert.ok(vs.now && vs.next.length >= 1); const lineup = [vs.now.track, ...vs.next].map((x) => x.artist);
   assert.ok(lineup.includes('Queen'), 'a classical fan who named Queen hears Queen soon: ' + lineup.join(' | ')); ok('a named artist shows up in the lineup even when it is outside the genres picked');
   const st = (await req('GET', '/status')).json; assert.ok(st.counters['picks.artists'] >= 6 && st.counters['picks.searches'] >= 4); assert.ok(!JSON.stringify(st).includes('Fleetwood')); ok('/status counts picks and searches without naming any');
+  // A house playlist whose songs arrive without genres: the server learns them from the artists in the background.
+  const asked = [];
+  musicBrainz.lookupArtist = async (name) => { asked.push(name); return /mystery band/i.test(name) ? [{ genre: 'metal', count: 9 }, { genre: 'rock', count: 3 }] : []; };
+  const pr = (await req('POST', '/api/rooms')).json, PH = { 'x-host-key': pr.hostKey };
+  const songsIn = [{ title: 'Unknown One', artist: 'Mystery Band' }, { title: 'Unknown Two', artist: 'mystery band' }, { title: 'Nobody Knows', artist: 'Ghost Act' }];
+  assert.strictEqual((await req('POST', `/api/rooms/${pr.code}/host/house`, { enabled: true, only: true, playlist: { name: 'Tagging', songs: songsIn } }, PH)).status, 200);
+  const { rooms } = require('../server.js');
+  for (let i = 0; i < 50 && !(rooms.get(pr.code).catalog.tracks.find((t) => t.title === 'Unknown One') || { genres: [] }).genres.length; i++) await new Promise((r) => setTimeout(r, 20));
+  const room = rooms.get(pr.code);
+  assert.deepStrictEqual(room.catalog.tracks.find((t) => t.title === 'Unknown One').genres, ['metal', 'rock']);
+  assert.deepStrictEqual(room.catalog.tracks.find((t) => t.title === 'Unknown Two').genres, ['metal', 'rock'], 'one lookup per artist, however it is spelled');
+  assert.deepStrictEqual(asked.sort(), ['Ghost Act', 'Mystery Band']);
+  assert.deepStrictEqual(room.untaggedPlaylistArtists(), [], 'an artist with no answer is not asked again');
+  ok('playlist songs without genres are tagged from their artists in the background, one lookup per artist');
+
   console.log('\n' + n + ' checks passed');
   process.exit(0);
 })().catch((e) => { console.error('\nFAILED:', e.stack || e.message); process.exit(1); });
