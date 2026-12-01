@@ -75,76 +75,11 @@
     return a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
   }
 
-  // ----- look: every guest gets their own random accessories, fixed by their id so they look the same all night -----
-  var PALETTE = ['#ff5d73', '#ffb020', '#35c2a1', '#5b8cff', '#b46cff', '#ff7ac8', '#f4f4f0', '#2b2f3a'];
-  function hash(str) { var h = 2166136261; str = String(str); for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-  function rng(seed) { var t = seed >>> 0; return function () { t = (t + 0x6D2B79F5) >>> 0; var r = Math.imul(t ^ (t >>> 15), 1 | t); r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r; return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
-  var HATS = {
-    'top hat': function (a, b) { return '<rect x="20" y="-6" width="20" height="13" rx="1.5" fill="' + a + '"/><rect x="14" y="4" width="32" height="3.6" rx="1.8" fill="' + a + '"/><rect x="20" y="1" width="20" height="3" fill="' + b + '"/>'; },
-    'party hat': function (a, b) { return '<path d="M30 -10 L40 6.5 Q30 9.5 20 6.5 Z" fill="' + a + '"/><path d="M23.5 1.5 L36.5 1.5" stroke="' + b + '" stroke-width="1.8"/><circle cx="30" cy="-10" r="2.5" fill="' + b + '"/>'; },
-    'beanie': function (a, b) { return '<path d="M15.5 10 Q15 -1 30 -1 Q45 -1 44.5 10 Z" fill="' + a + '"/><rect x="14.5" y="8" width="31" height="4.6" rx="2.3" fill="' + b + '"/><circle cx="30" cy="-2.5" r="3.2" fill="' + b + '"/>'; },
-    'cowboy hat': function (a, b) { return '<ellipse cx="30" cy="6.5" rx="22" ry="3.6" fill="' + a + '"/><path d="M21 6 Q21 -4 30 -4 Q39 -4 39 6 Z" fill="' + a + '"/><rect x="21" y="2.8" width="18" height="2.4" fill="' + b + '"/>'; },
-    'propeller cap': function (a, b) { return '<path d="M16.5 9 Q30 -3 43.5 9 Z" fill="' + a + '"/><rect x="29" y="-4" width="2" height="6" fill="#333"/><path class="av-prop" d="M19 -5 Q30 -9 41 -5 Q30 -3 19 -5 Z" fill="' + b + '"/>'; },
-    'crown': function () { return '<path d="M17 8 L19 -2 L24 4 L30 -4.5 L36 4 L41 -2 L43 8 Z" fill="#ffcf3a" stroke="#c99700" stroke-width="1"/><circle cx="30" cy="3" r="1.8" fill="#ff5d73"/>'; },
-    'chef hat': function () { return '<g fill="#fff" stroke="#cfd6e2" stroke-width=".8"><circle cx="21" cy="0" r="6"/><circle cx="30" cy="-3.5" r="7"/><circle cx="39" cy="0" r="6"/><rect x="19" y="2" width="22" height="6" rx="1"/></g>'; },
-    'traffic cone': function () { return '<path d="M30 -10 L39 7 H21 Z" fill="#ff7a1a"/><path d="M25.8 0 H34.2" stroke="#fff" stroke-width="2.2"/><rect x="18" y="6" width="24" height="2.8" rx="1.4" fill="#ff7a1a"/>'; },
-  };
-  var FACES = {
-    'sunglasses': function () { return '<rect x="18.2" y="14.8" width="10.6" height="7.2" rx="3" fill="#10131a"/><rect x="31.2" y="14.8" width="10.6" height="7.2" rx="3" fill="#10131a"/><path d="M28.8 17.4 H31.2" stroke="#10131a" stroke-width="1.5"/><path d="M20.5 17 L23 16.2" stroke="#fff" stroke-opacity=".5" stroke-width="1"/>'; },
-    'round glasses': function (a) { return '<g fill="none" stroke="' + a + '" stroke-width="1.5"><circle cx="24.5" cy="19" r="5"/><circle cx="35.5" cy="19" r="5"/><path d="M29.5 18.6 H30.5"/></g>'; },
-    'moustache': function () { return '<path d="M21.5 24.8 Q26 21.5 30 24.6 Q34 21.5 38.5 24.8 Q34.5 28.2 30 26 Q25.5 28.2 21.5 24.8 Z" fill="#3b2a20"/>'; },
-    'monocle': function () { return '<circle cx="35.5" cy="19" r="5.4" fill="none" stroke="#e0b030" stroke-width="1.4"/><path d="M40.5 21.5 Q44 30 41 40" fill="none" stroke="#e0b030" stroke-width=".9"/>'; },
-    'eyepatch': function () { return '<path d="M16 11.5 L44 26" stroke="#10131a" stroke-width="1.2"/><ellipse cx="24.5" cy="19" rx="4.6" ry="4" fill="#10131a"/>'; },
-    'clown nose': function () { return '<circle cx="30" cy="22.5" r="3.2" fill="#ff3b3b"/><circle cx="29" cy="21.5" r="1" fill="#fff" fill-opacity=".6"/>'; },
-  };
-  var NECKS = {
-    'bow tie': function (a, b) { return '<path d="M30 34.5 L22.5 30.5 V38.5 Z M30 34.5 L37.5 30.5 V38.5 Z" fill="' + a + '"/><circle cx="30" cy="34.5" r="2" fill="' + b + '"/>'; },
-    'necktie': function (a) { return '<path d="M28 33 H32 L33.4 36.5 L30 53 L26.6 36.5 Z" fill="' + a + '"/>'; },
-    'scarf': function (a, b) { return '<rect x="15" y="31" width="30" height="6.4" rx="3.2" fill="' + a + '"/><rect x="35" y="34" width="5.4" height="15" rx="2.7" fill="' + a + '"/><path d="M36.5 41 H39 M36.5 45 H39" stroke="' + b + '" stroke-width="1.4"/>'; },
-    'medal': function (a) { return '<path d="M25.5 31.5 L30 39 L34.5 31.5" fill="none" stroke="' + a + '" stroke-width="2"/><circle cx="30" cy="42" r="3.6" fill="#ffcf3a" stroke="#c99700" stroke-width=".9"/>'; },
-  };
-  // Legs: each leg is a group so the walking and dancing animations (on .av-leg-l / .av-leg-r) move the trousers with it.
-  var LEGS = {
-    'bare': function (side) { return '<rect class="av-limb" x="' + side.x + '" y="52" width="7.5" height="26" rx="3.75"/>'; },
-    'baggy jeans': function (side) { return '<rect x="' + (side.x - 3.2) + '" y="52" width="13.9" height="27" rx="4.5" fill="#3f5f9a"/><rect x="' + (side.x - 3.2) + '" y="74.5" width="13.9" height="4.5" rx="2" fill="#2f4a7c"/><path d="M' + (side.x + 3.75) + ' 56 V70" stroke="#5878b4" stroke-width="1" stroke-opacity=".7"/>'; },
-    'shorts': function (side, a) { return '<rect class="av-limb" x="' + side.x + '" y="52" width="7.5" height="26" rx="3.75"/><rect x="' + (side.x - 1.6) + '" y="51" width="10.7" height="13" rx="3" fill="' + a + '"/>'; },
-    'odd socks': function (side, a, b) { return '<rect class="av-limb" x="' + side.x + '" y="52" width="7.5" height="26" rx="3.75"/><rect x="' + (side.x - .3) + '" y="68" width="8.1" height="10" rx="2.5" fill="' + (side.left ? a : b) + '"/><path d="M' + (side.x - .3) + ' 71 H' + (side.x + 7.8) + '" stroke="#fff" stroke-opacity=".7" stroke-width="1.2"/>'; },
-  };
-  function pickFrom(r, obj) { var k = Object.keys(obj); return k[Math.floor(r() * k.length)]; }
-  /** A guest's random look, fixed by their id: { hat, face, neck, legs, colors } (a missing piece is null). */
-  function outfitFor(id) {
-    var r = rng(hash('look:' + id)), col = function () { return PALETTE[Math.floor(r() * PALETTE.length)]; };
-    var o = { hat: r() < 0.45 ? pickFrom(r, HATS) : null, face: r() < 0.25 ? pickFrom(r, FACES) : null, neck: r() < 0.15 ? pickFrom(r, NECKS) : null, legs: pickFrom(r, LEGS), colors: [col(), col()] };
-    if (o.colors[0] === o.colors[1]) o.colors[1] = PALETTE[(PALETTE.indexOf(o.colors[0]) + 3) % PALETTE.length];
-    return o;
-  }
-  function svgFor(o) {
-    var a = o.colors[0], b = o.colors[1];
-    var leg = function (cls, side) { return '<g class="av-leg ' + cls + '">' + LEGS[o.legs](side, a, b) + '</g>'; };
-    return '<svg viewBox="0 0 60 84" aria-hidden="true" focusable="false">' +
-    '<ellipse class="av-shadow" cx="30" cy="80" rx="16" ry="3.2"/>' +
-    '<g class="av-legs">' + leg('av-leg-l', { x: 21, left: true }) + leg('av-leg-r', { x: 31.5, left: false }) + '</g>' +
-    '<g class="av-figure">' +
-      '<rect class="av-torso" x="16" y="32" width="28" height="28" rx="12"/>' +
-      (o.neck ? '<g class="av-acc av-neck">' + NECKS[o.neck](a, b) + '</g>' : '') +
-      '<rect class="av-limb av-arm av-arm-l" x="9.5" y="35" width="6.5" height="22" rx="3.25"/><rect class="av-limb av-arm av-arm-r" x="44" y="35" width="6.5" height="22" rx="3.25"/>' +
-      '<g class="av-head">' +
-        '<circle class="av-face" cx="30" cy="20" r="15"/>' +
-        '<g class="av-cheeks"><circle cx="20.5" cy="25" r="2.6"/><circle cx="39.5" cy="25" r="2.6"/></g>' +
-        '<g class="av-eyes"><ellipse cx="24.5" cy="19" rx="2.1" ry="2.9"/><ellipse cx="35.5" cy="19" rx="2.1" ry="2.9"/></g>' +
-        '<g class="av-eyes-closed"><path d="M21.8 19.5 Q24.5 22 27.2 19.5"/><path d="M32.8 19.5 Q35.5 22 38.2 19.5"/></g>' +
-        '<g class="av-brows"><path d="M21 14.5 L27.5 16.8"/><path d="M39 14.5 L32.5 16.8"/></g>' +
-        '<path class="av-m av-m-grin" d="M23.5 25 Q30 34 36.5 25 Z"/>' +
-        '<path class="av-m av-m-smile" d="M24.5 25.5 Q30 30.5 35.5 25.5"/>' +
-        '<path class="av-m av-m-flat" d="M25.5 27.5 H34.5"/>' +
-        '<path class="av-m av-m-frown" d="M24.5 29.5 Q30 24 35.5 29.5"/>' +
-        (o.face ? '<g class="av-acc av-face-acc">' + FACES[o.face](a, b) + '</g>' : '') +
-        '<path class="av-phones-band" d="M14.2 19 C14.2 3 45.8 3 45.8 19"/>' +
-        '<rect class="av-phones-pad" x="11" y="15.5" width="6" height="11" rx="3"/><rect class="av-phones-pad" x="43" y="15.5" width="6" height="11" rx="3"/>' +
-        (o.hat ? '<g class="av-acc av-hat">' + HATS[o.hat](a, b) + '</g>' : '') +
-      '</g>' +
-    '</g></svg>';
-  }
+  // ----- look: each guest is a pixel-art character. The parts, and what it takes to earn them, live in wardrobe.js;
+  // a guest picks their look on their phone, and until they do they get everyday pieces fixed by their id. -----
+  var WR = typeof window !== 'undefined' && window.Wardrobe ? window.Wardrobe : (typeof require === 'function' ? require('./wardrobe.js') : null);
+  function outfitFor(id) { return WR.defaultLook(id); }
+  function svgFor(look, color) { return WR.svgFor(look, color || '#5b8cff', 0, 0); }
 
   // ----- mood over the night: a tiny line of how happy the guest has been after each song -----
   function trendPath(trail, w, h) {
@@ -351,9 +286,8 @@
     function add(e) {
       var el = document.createElement('div'); el.className = 'av'; el.tabIndex = 0; el.setAttribute('role', 'img');
       el.style.setProperty('--d', (-Math.random() * 4).toFixed(2) + 's');
-      var flip = document.createElement('div'); flip.className = 'av-flip'; var look = outfitFor(e.id); flip.innerHTML = svgFor(look);   // markup built from constants only, no user text
-      el.setAttribute('data-look', [look.hat, look.face, look.neck, look.legs].filter(Boolean).join(', '));
-      if (look.hat) el.classList.add('has-hat');   // the name tag rides a little higher so hats do not cover it
+      var flip = document.createElement('div'); flip.className = 'av-flip';
+      var sprite = document.createElement('div'); sprite.className = 'av-sprite'; flip.appendChild(sprite);
       var fx = document.createElement('div'); fx.className = 'av-fx'; fx.setAttribute('aria-hidden', 'true');
       fx.innerHTML = '<span class="fx-note n1">♪</span><span class="fx-note n2">♫</span><span class="fx-cloud"><i></i><i></i></span><span class="fx-z z1">z</span><span class="fx-z z2">Z</span>';
       var tip = document.createElement('div'); tip.className = 'av-tip'; tip.setAttribute('aria-hidden', 'true'); tip.setAttribute('data-place', 'top');
@@ -365,7 +299,7 @@
       var hpFill = document.createElement('i'), hpNum = document.createElement('b'); hp.appendChild(hpFill); hp.appendChild(hpNum);
       hud.appendChild(statusEl); hud.appendChild(nameEl); hud.appendChild(hp);
       el.appendChild(fx); el.appendChild(flip); el.appendChild(hud); el.appendChild(tip);
-      var rec = { id: e.id, el: el, tip: tip, x: 0, placed: false, walking: false, hovered: false, mood: '', dancing: false, sig: '',
+      var rec = { id: e.id, el: el, tip: tip, sprite: sprite, lookSig: '', progress: null, x: 0, placed: false, walking: false, hovered: false, mood: '', dancing: false, sig: '',
         nameEl: nameEl, nameText: '', statusEl: statusEl, hp: hp, hpFill: hpFill, hpNum: hpNum,
         fighting: false, inRing: false, faceAfter: null, lastRound: 0, moveT: null };
       function over() { rec.hovered = true; placeTip(rec); }
@@ -445,7 +379,33 @@
     /** The public duel the server sends the TV, or null when there is none. */
     function setFight(f) { fight = f || null; if (fight) hideSpot(); applyFight(); }
 
-    /** entries: [{ id, name, color, requesting, genres: [label], stats: [[label, value]], mood: {fit, avg, songs, resting, restLabel} }] */
+    // The guest's look (chosen on their phone, or their starting look) as a sprite sheet. Redrawn only when it changes.
+    function dress(rec, e) {
+      var look = e.look || outfitFor(e.id), sig = JSON.stringify([look, e.color]);
+      if (sig !== rec.lookSig) {
+        rec.lookSig = sig;
+        try { rec.sprite.style.backgroundImage = 'url(' + WR.sheet(look, e.color) + ')'; } catch (err) { rec.sprite.innerHTML = WR.svgFor(look, e.color, 0, 0); }
+        rec.el.setAttribute('data-look', [look.hair + ' hair', look.top, look.hat !== 'none' && look.hat, look.eyes !== 'none' && look.eyes, look.held !== 'none' && look.held].filter(Boolean).join(', '));
+        rec.el.classList.toggle('has-hat', look.hat !== 'none' || look.hair === 'mohawk' || look.hair === 'afro' || look.hair === 'wrap');   // the name tag rides higher
+      }
+      // Something new earned since the last update: a short badge over their head on the TV.
+      if (e.progress) {
+        var fresh = rec.progress ? WR.newlyUnlocked(rec.progress, e.progress) : [];
+        rec.progress = e.progress;
+        if (fresh.length) celebrate(rec, fresh);
+      }
+    }
+    var SHOW_FIRST = ['hat', 'held', 'top', 'extra', 'eyes', 'hair', 'shoes', 'bottoms', 'hairColor'];
+    function celebrate(rec, items) {
+      items = items.slice().sort(function (p, q) { return SHOW_FIRST.indexOf(p.slot) - SHOW_FIRST.indexOf(q.slot); });   // lead with the showiest piece
+      var b = document.createElement('div'); b.className = 'av-unlock'; b.setAttribute('aria-hidden', 'true');
+      var t = document.createElement('span'); t.textContent = 'Unlocked'; var n = document.createElement('b');
+      n.textContent = items.length === 1 ? items[0].label : items[0].label + ' +' + (items.length - 1);
+      b.appendChild(t); b.appendChild(n); rec.el.appendChild(b);
+      setTimeout(function () { b.remove(); }, 6000);
+    }
+
+    /** entries: [{ id, name, color, look, progress: {minutes, wins, played}, requesting, genres: [label], stats: [[label, value]], mood: {fit, avg, songs, resting, restLabel} }] */
     function update(entries) {
       var seen = {};
       entries.forEach(function (e) {
@@ -459,6 +419,7 @@
         rec.el.classList.toggle('is-dancing', rec.dancing);
         if (rec.dancing && rec.walking) stopWalking(rec);
         rec.el.style.setProperty('--av', e.color);
+        dress(rec, e);
         rec.el.setAttribute('aria-label', e.name + ': ' + m.label);
         var trail = e.mood && e.mood.trail || [];
         rec.el.setAttribute('data-trend', trendDir(trail));
@@ -493,5 +454,5 @@
     return { update: update, layout: layout, setEnabled: setEnabled, setFight: setFight, spotlight: spotlight };
   }
 
-  return { mood: mood, outfitFor: outfitFor, svgFor: svgFor, trendSVG: trendSVG, trendDir: trendDir, LOOKS: { hats: Object.keys(HATS), faces: Object.keys(FACES), necks: Object.keys(NECKS), legs: Object.keys(LEGS) }, create: create, LABELS: LABELS, isWeenArtist: isWeenArtist, hpTone: hpTone, fightStatus: fightStatus };
+  return { mood: mood, outfitFor: outfitFor, svgFor: svgFor, trendSVG: trendSVG, trendDir: trendDir, Wardrobe: WR, create: create, LABELS: LABELS, isWeenArtist: isWeenArtist, hpTone: hpTone, fightStatus: fightStatus };
 });

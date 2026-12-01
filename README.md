@@ -19,7 +19,11 @@ Guests can also join from a short link, from the "Playing near you" list on the 
 
 ### TV avatars
 
-On the TV / cast view every listener is a little avatar with a look of their own (a silly hat, glasses, baggy jeans, odd socks and more), fixed by their id so it stays the same all night. Their pose shows how the **whole night** has gone for them, not the song playing this second, and a small line under their name graphs that mood after each song. Nobody can hover on a TV, so each guest's stats card (mood, tags, overall happiness, their graph) pops up on its own, one guest at a time, in turn.
+On the TV / cast view every listener is a pixel-art character standing along the bottom of the screen. Their pose and face show how the **whole night** has gone for them, not the song playing this second. Nobody can hover on a TV, so each guest's stats card (mood, tags, overall happiness, their graph) pops up on its own, one guest at a time, in turn.
+
+Guests dress their character on their phone (**Your character on the TV**). Everyone starts with every skin tone, 14 hairstyles and everyday clothes. More unlocks the longer they stay: at 10, 30 and 60 minutes and 2 hours, plus a duel medal and champion belt for winning duels, and a microphone and band tee when one of their requests plays. The TV shows an **Unlocked** badge over their head when they earn something. Signed-in guests keep their unlocks in every room, on any device (see [docs/ACCOUNTS.md](docs/ACCOUNTS.md)).
+
+The TV background changes with every song: one of a dozen animated scenes, coloured from the album art or the genres. Songs without artwork get a generated sleeve.
 
 ### House picks
 

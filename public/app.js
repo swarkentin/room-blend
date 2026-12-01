@@ -632,36 +632,48 @@
         '</aside>' +
       '</main>';
 
-    var tvCastBars = [];
-    for (var tvBar = 0; tvBar < 22; tvBar++) tvCastBars.push(h('span'));
+    // The TV / cast view: a full-screen jukebox display. Backgrounds come from CastScenes (public/castscenes.js).
     var tvCastView = h('div', { class: 'tv-cast', id: 'tv-cast-view', hidden: 'hidden' }, [
-      h('div', { class: 'tv-cast-atmosphere', 'aria-hidden': 'true' }, [
-        h('span', { class: 'tv-cast-orb orb-one' }),
-        h('span', { class: 'tv-cast-orb orb-two' }),
-        h('span', { class: 'tv-cast-orb orb-three' }),
-        h('div', { class: 'tv-cast-rings' }),
-        h('div', { class: 'tv-cast-grid' }),
-        h('div', { class: 'tv-cast-glow' }),
-        h('div', { class: 'tv-cast-spectrum' }, tvCastBars),
+      h('div', { class: 'tv-cast-backdrop', 'aria-hidden': 'true' }, [
+        h('img', { class: 'tv-cast-blur', id: 'tv-cast-blur', alt: '', hidden: 'hidden' }),
+        h('canvas', { class: 'tv-cast-canvas', id: 'tv-cast-canvas' }),
+        h('div', { class: 'tv-cast-scrim' }),
       ]),
       h('div', { class: 'tv-cast-guavas', id: 'tv-cast-guavas', 'aria-hidden': 'true' }),
       h('div', { class: 'tv-cast-avatars', id: 'tv-cast-avatars', role: 'group', 'aria-label': 'Guests in the room', hidden: 'hidden' }),
       h('div', { id: 'tv-cast-fight', hidden: 'hidden' }),
-      h('div', { class: 'tv-cast-join' }, [
-        h('div', { id: 'tv-cast-qr', role: 'img', 'aria-label': 'QR code to join this room' }),
-        h('p', { class: 'tv-cast-label', text: 'Scan to join' }),
-        h('p', { class: 'tv-cast-code', id: 'tv-cast-code', text: code }),
+      h('header', { class: 'tv-cast-top' }, [
+        h('div', { class: 'tv-cast-roomline' }, [
+          h('p', { class: 'tv-cast-room', id: 'tv-cast-room', text: 'Now playing' }),
+          h('p', { class: 'tv-cast-meta', id: 'tv-cast-meta' }),
+        ]),
+        h('p', { class: 'tv-cast-clock', id: 'tv-cast-clock', 'aria-hidden': 'true' }),
       ]),
       h('div', { class: 'tv-cast-main' }, [
-        h('p', { class: 'tv-cast-label', id: 'tv-cast-room', text: 'Now playing' }),
-        h('img', { id: 'tv-cast-cover', class: 'tv-cast-cover', alt: '', hidden: 'hidden' }),
-        h('h1', { id: 'tv-cast-title', text: 'Waiting for the first guest' }),
-        h('p', { class: 'tv-cast-artist', id: 'tv-cast-artist' }),
-        h('p', { class: 'tv-cast-meta', id: 'tv-cast-meta' }),
-        h('div', { class: 'tags', id: 'tv-cast-genres' }),
-        h('div', { class: 'tv-cast-progress', id: 'tv-cast-progress', hidden: 'hidden', role: 'group', 'aria-label': 'Song progress' }, [
-          h('div', { class: 'tv-cast-progress-track', role: 'progressbar', 'aria-label': 'Song progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, [h('div', { id: 'tv-cast-progress-bar' })]),
-          h('div', { class: 'tv-cast-times' }, [h('span', { id: 'tv-cast-time', text: '0:00' }), h('span', { id: 'tv-cast-duration', text: '--:--' })]),
+        h('div', { class: 'tv-cast-art', id: 'tv-cast-art' }, [
+          h('img', { id: 'tv-cast-cover', class: 'tv-cast-cover', alt: '', hidden: 'hidden' }),
+          h('canvas', { id: 'tv-cast-sleeve', class: 'tv-cast-sleeve', width: '640', height: '640', 'aria-hidden': 'true', hidden: 'hidden' }),
+          h('div', { id: 'tv-cast-idle-qr', class: 'tv-cast-idle-qr', role: 'img', 'aria-label': 'QR code to join this room', hidden: 'hidden' }),
+        ]),
+        h('div', { class: 'tv-cast-info' }, [
+          h('p', { class: 'tv-cast-eyebrow', id: 'tv-cast-eyebrow', text: 'Now playing' }),
+          h('h1', { id: 'tv-cast-title', text: 'Waiting for the first guest' }),
+          h('p', { class: 'tv-cast-artist', id: 'tv-cast-artist' }),
+          h('div', { class: 'tags', id: 'tv-cast-genres' }),
+          h('div', { class: 'tv-cast-progress', id: 'tv-cast-progress', hidden: 'hidden', role: 'group', 'aria-label': 'Song progress' }, [
+            h('div', { class: 'tv-cast-progress-track', role: 'progressbar', 'aria-label': 'Song progress', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '0' }, [h('div', { id: 'tv-cast-progress-bar' })]),
+            h('div', { class: 'tv-cast-times' }, [h('span', { id: 'tv-cast-time', text: '0:00' }), h('span', { id: 'tv-cast-duration', text: '--:--' })]),
+          ]),
+        ]),
+      ]),
+      h('aside', { class: 'tv-cast-rail' }, [
+        h('div', { class: 'tv-cast-join' }, [
+          h('div', { id: 'tv-cast-qr', role: 'img', 'aria-label': 'QR code to join this room' }),
+          h('div', { class: 'tv-cast-join-copy' }, [
+            h('p', { class: 'tv-cast-label', text: 'Scan to join' }),
+            h('p', { class: 'tv-cast-code', id: 'tv-cast-code', text: code }),
+            h('p', { class: 'tv-cast-url', id: 'tv-cast-url' }),
+          ]),
         ]),
         h('div', { class: 'tv-cast-next-wrap' }, [h('h2', { text: 'Coming up' }), h('ol', { id: 'tv-cast-next', class: 'tv-cast-next' })]),
       ]),
@@ -678,7 +690,7 @@
       enabled: avatarsOn,
       avoid: function () { return [tvCastView.querySelector('.tv-cast-join'), $('yt-dock')]; },
       // The guest cards also keep off the text column: title, artist, genres and the up-next list.
-      spotAvoid: function () { return ['tv-cast-title', 'tv-cast-artist', 'tv-cast-meta', 'tv-cast-genres', 'tv-cast-next'].map($); },
+      spotAvoid: function () { return ['tv-cast-title', 'tv-cast-artist', 'tv-cast-meta', 'tv-cast-genres', 'tv-cast-next', 'tv-cast-art'].map($); },
       reduced: function () { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; },
     }, window.__rbAvatarOptions || {})) : { update: function () {}, layout: function () {}, setEnabled: function () {}, setFight: function () {} };
     // Duels: the overlay on the cast view (round clock, Chaos Cards, move reveal). The fighters' health bars and name tags live on the avatars.
@@ -700,7 +712,7 @@
         if (st.now) stats.push(['This song', now == null ? 'n/a' : pct(now) + '% fit']);
         if (g.picks) stats.push(['Named', g.artistCount + (g.artistCount === 1 ? ' artist, ' : ' artists, ') + g.songCount + (g.songCount === 1 ? ' song' : ' songs')]);
         return {
-          id: g.id, name: g.name, color: COLORS[g.color % COLORS.length], requesting: !!asking[g.id],
+          id: g.id, name: g.name, color: COLORS[g.color % COLORS.length], requesting: !!asking[g.id], look: g.look || null, progress: g.progress || null,
           dancing: !!(st.now && st.now.mode === 'request' && st.now.owner === g.id),
           genres: (g.genres.length ? g.genres : g.inferred || []).map(gl), stats: stats,
           mood: { fit: now == null ? null : now, avg: f.avg, songs: f.songs, trail: f.trail || [], resting: resting, restLabel: g.hostSit ? 'Sat out by the host' : g.away ? 'Stepped away' : 'Sitting this one out' },
@@ -712,12 +724,14 @@
     $('rc').textContent = code; $('jl').textContent = joinUrl.replace(/^https?:\/\//, '');
     $('jc').addEventListener('click', function () { copy(joinUrl, $('jc')); });
     $('jtv').setAttribute('href', '/screen/' + code);
-    try { $('tv-cast-qr').innerHTML = window.QR.svg(joinUrl, { ecc: 'M', dark: '#dce7ff', light: '#182231', label: 'QR code to join room ' + code }); } catch (e) { $('tv-cast-qr').hidden = true; }
+    // A plain dark-on-light code scans best from across a room, whatever the background is doing.
+    try { $('tv-cast-qr').innerHTML = $('tv-cast-idle-qr').innerHTML = window.QR.svg(joinUrl, { ecc: 'M', dark: '#0b1019', light: '#ffffff', label: 'QR code to join room ' + code }); } catch (e) { $('tv-cast-qr').hidden = true; }
+    $('tv-cast-url').textContent = joinUrl.replace(/^https?:\/\//, '');
     function setTvMode(on) {
       document.body.classList.toggle('tv-cast-mode', on);
       if (!on) document.body.classList.remove('tv-cast-playing');
       tvCastView.hidden = !on;
-      if (on) castAvatars.layout();
+      if (on) { castAvatars.layout(); castBackdrop.start(); fitCastTitle(); placeCastVideo(); wakeCastControls(); } else castBackdrop.stop();
       $('tv-mode').setAttribute('aria-pressed', on ? 'true' : 'false');
       $('tv-mode').textContent = on ? 'Exit TV view' : 'TV / cast view';
     }
@@ -738,15 +752,77 @@
         e.preventDefault(); setTvMode(false);
       }
     });
-    var castScenes = ['cast-scene-a', 'cast-scene-b', 'cast-scene-c', 'cast-scene-d'], castScene = 0;
-    function setCastScene(n) {
-      var view = $('tv-cast-view');
-      castScenes.forEach(function (name) { view.classList.remove(name); });
-      view.classList.add(castScenes[n % castScenes.length]);
+    // The moving background: a new scene and new colours for every song (see public/castscenes.js).
+    var CS = window.CastScenes, castReduced = function () { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; };
+    var castBackdrop = CS ? CS.create($('tv-cast-canvas'), {
+      reduced: castReduced,
+      levels: function () { return S.prov && S.prov.levels && document.body.classList.contains('tv-cast-playing') ? S.prov.levels(24) : null; },
+      playing: function () { var m = S.prov && S.prov.progress ? S.prov.progress() : null; return !!(S.st && S.st.now && !(m && m.paused)); },
+    }) : { setTrack: function () {}, setPalette: function () {}, start: function () {}, stop: function () {} };
+    try { window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', function () { if (document.body.classList.contains('tv-cast-mode')) { castBackdrop.stop(); castBackdrop.start(); } }); } catch (e) { /* old browsers */ }
+    function setCastColours(P) {
+      var v = tvCastView.style;
+      v.setProperty('--cast-a', P.a); v.setProperty('--cast-b', P.b); v.setProperty('--cast-c', P.c); v.setProperty('--cast-bg', P.bg);
     }
-    setCastScene(0);
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setInterval(function () { setCastScene(++castScene); }, 14000);
+    // The song title gets as big as it can while fitting in two lines (three for very long titles), never cut off with an ellipsis.
+    var fitKey = '';
+    function fitCastTitle() {
+      var el = $('tv-cast-title'); if (!document.body.classList.contains('tv-cast-mode') || !el.clientWidth) return;
+      var k = el.textContent + '|' + el.clientWidth + '|' + window.innerHeight;
+      if (k === fitKey && el.style.fontSize) return;
+      fitKey = k;
+      var vw = window.innerWidth, max = Math.min(120, Math.max(40, vw * 0.058)), min = Math.max(22, vw * 0.022), size = max;
+      el.style.fontSize = size + 'px';
+      var lines = function () { return Math.round(el.scrollHeight / (parseFloat(getComputedStyle(el).lineHeight) || size)); };
+      while (size > min && (lines() > 2 || el.scrollWidth > el.clientWidth + 1)) { size = Math.max(min, size - 3); el.style.fontSize = size + 'px'; }
+      el.classList.toggle('is-squeezed', lines() > 2);
+    }
+    window.addEventListener('resize', function () { fitCastTitle(); placeCastVideo(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitCastTitle(); });
+    // YouTube must stay visible while it plays: on the TV the video takes the artwork's place.
+    function placeCastVideo() {
+      var dock = $('yt-dock'), on = !!dock && document.body.classList.contains('tv-cast-mode') && dock.style.display !== 'none' && !dock.hidden && !!$('yt-holder');
+      document.body.classList.toggle('tv-cast-video', on);
+      if (!on) return;
+      var r = $('tv-cast-art').getBoundingClientRect(), b = document.body.style;
+      b.setProperty('--yt-top', r.top + 'px'); b.setProperty('--yt-left', r.left + 'px'); b.setProperty('--yt-width', r.width + 'px');
+    }
+    // The host's buttons fade away when the mouse is still, so the TV is all music.
+    var controlsTimer = null;
+    function wakeCastControls() {
+      tvCastView.classList.add('is-awake'); clearTimeout(controlsTimer);
+      controlsTimer = setTimeout(function () { tvCastView.classList.remove('is-awake'); }, 3500);
+    }
+    ['pointermove', 'pointerdown', 'keydown'].forEach(function (ev) { tvCastView.addEventListener(ev, wakeCastControls); });
+    tvCastView.addEventListener('focusin', wakeCastControls);
+    function castClock() { var d = new Date(); $('tv-cast-clock').textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+    castClock(); setInterval(castClock, 15000);
+    var castCoverKey = null;
+    // A song's picture: its artwork when there is some, otherwise a sleeve drawn for it. The background takes its colours.
+    function castShowArt(track) {
+      var key = track ? (track.id || track.title + '|' + track.artist) : 'idle';
+      var cover = $('tv-cast-cover'), sleeve = $('tv-cast-sleeve'), blur = $('tv-cast-blur'), url = track ? castArtwork(track) : '';
+      var idle = !track;
+      $('tv-cast-idle-qr').hidden = !idle;
+      tvCastView.classList.toggle('is-idle', idle);
+      var P = CS ? CS.palette(track || { id: 'idle:' + code }) : null;
+      if (key === castCoverKey && (!url || cover.getAttribute('src') === url)) return;
+      castCoverKey = key;
+      if (P) { setCastColours(P); castBackdrop.setTrack(key, P); }
+      cover.hidden = sleeve.hidden = blur.hidden = true;
+      if (idle) return;
+      if (url) {
+        cover.onload = function () { if (castCoverKey === key) cover.hidden = false; };
+        cover.onerror = function () { if (castCoverKey === key) { cover.hidden = blur.hidden = true; drawSleeve(); } };
+        cover.src = url; blur.src = url; blur.hidden = false;
+        // Colours from the artwork, when its host lets the page read the pixels (a separate request, so a refusal never hides the cover).
+        if (CS) {
+          var probe = new Image(); probe.crossOrigin = 'anonymous';
+          probe.onload = function () { var fromArt = castCoverKey === key && CS.fromImage(probe); if (fromArt) { setCastColours(fromArt); castBackdrop.setPalette(fromArt); } };
+          probe.src = url;
+        }
+      } else { cover.removeAttribute('src'); blur.removeAttribute('src'); drawSleeve(); }
+      function drawSleeve() { if (CS) { CS.cover(sleeve, track, P); sleeve.hidden = false; } }
     }
     if (navigator.share) {
       $('js').hidden = false;
@@ -973,16 +1049,6 @@
       if (!url) return '';
       try { var parsed = new URL(url); return parsed.protocol === 'https:' && !parsed.username && !parsed.password && parsed.hostname && parsed.href.length <= 2048 ? parsed.href : ''; } catch (e) { return ''; }
     }
-    function castPalette(genres) {
-      var genre = (genres || []).join(' ').toLowerCase();
-      if (/electronic|dance|techno|house|ambient/.test(genre)) return ['#35d6c5', '#756bff'];
-      if (/rock|metal|punk|alternative/.test(genre)) return ['#ff6b74', '#8465ff'];
-      if (/jazz|blues|soul|funk|r&b/.test(genre)) return ['#ffc05c', '#ec6688'];
-      if (/hip.?hop|rap|reggae/.test(genre)) return ['#54d4ed', '#f079c2'];
-      if (/classical|folk|country|roots/.test(genre)) return ['#a7d66c', '#e9b65e'];
-      return ['#72dfd1', '#7776e8'];
-    }
-
     function updateMedia() {
       var P = S.prov, media = P && P.progress ? P.progress() : null;
       var current = media && Number.isFinite(media.currentTime) ? Math.max(0, media.currentTime) : 0;
@@ -1006,18 +1072,7 @@
         $('tv-cast-time').textContent = clock(current);
         $('tv-cast-duration').textContent = clock(duration);
       }
-      if (!document.body.classList.contains('tv-cast-mode')) return;
-      var bars = $('tv-cast-view').querySelectorAll('.tv-cast-spectrum span');
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        for (var j = 0; j < bars.length; j++) bars[j].style.transform = 'scaleY(.12)';
-        return;
-      }
-      var levels = P && P.levels ? P.levels(bars.length) : null;
-      for (var i = 0; i < bars.length; i++) {
-        var fallback = media && !media.paused ? 0.18 + (Math.sin((current * 5 + i * 0.73) * (1 + (i % 5) * 0.11)) + 1) * 0.19 : 0.08;
-        var level = levels ? levels[i] : fallback;
-        bars[i].style.transform = 'scaleY(' + Math.max(0.08, Math.min(1, level)) + ')';
-      }
+      if (document.body.classList.contains('tv-cast-mode')) placeCastVideo();
     }
     setInterval(updateMedia, 100);
 
@@ -1164,23 +1219,20 @@
       var currentTrackId = st.now && st.now.track && st.now.track.id || null;
       // A room-state transition away from the confirmed playing Ween track ends its guava shower.
       if (guavaTrackId && currentTrackId !== guavaTrackId) stopGuavas();
-      var castTitleText = st.now ? st.now.track.title : 'Waiting for the first guest';
-      $('tv-cast-room').textContent = st.name || 'Now playing';
-      castTitle.textContent = castTitleText;
-      castTitle.classList.toggle('is-long', castTitleText.length > 36);
-      castTitle.classList.toggle('is-extra-long', castTitleText.length > 64);
-      document.body.classList.toggle('tv-cast-playing', !!st.now);
-      $('tv-cast-artist').textContent = st.now ? st.now.track.artist : '';
-      var castCover = $('tv-cast-cover'), coverUrl = st.now ? castArtwork(st.now.track) : '';
-      castCover.hidden = !coverUrl;
-      if (coverUrl && castCover.src !== coverUrl) castCover.src = coverUrl;
-      if (!coverUrl) castCover.removeAttribute('src');
-      var palette = castPalette(st.now ? st.now.track.genres : []);
-      $('tv-cast-view').style.setProperty('--cast-a', palette[0]);
-      $('tv-cast-view').style.setProperty('--cast-b', palette[1]);
       var listening = st.guests.filter(function (g) { return g.status === 'active'; }).length;
-      $('tv-cast-meta').textContent = !listening && st.house && st.house.playing ? 'House picks · playing the host’s choices, until guests join' : listening + ' listening · ' + (st.now ? (st.now.mode === 'rotate' ? 'taking turns' : 'blending everyone’s taste') : 'waiting for guests');
-      $('tv-cast-genres').replaceChildren.apply($('tv-cast-genres'), st.now ? tagList(st.now.track.genres || []) : []);
+      var castTitleText = st.now ? st.now.track.title : 'Scan to join the music';
+      $('tv-cast-room').textContent = st.name || 'Room ' + code;
+      $('tv-cast-meta').textContent = !listening && st.house && st.house.playing ? 'House picks until guests join'
+        : !listening ? 'Waiting for guests' : listening + ' listening · ' + (st.now && st.now.mode === 'rotate' ? 'taking turns' : 'blending everyone’s taste');
+      var guestNames = {}; st.guests.forEach(function (g) { guestNames[g.id] = g.name; });
+      $('tv-cast-eyebrow').textContent = !st.now ? 'Nothing playing yet'
+        : st.now.mode === 'request' ? (st.now.requester === 'Host' ? 'Requested by the host' : 'Requested by ' + (st.now.requester || guestNames[st.now.owner] || 'a guest'))
+        : st.now.mode === 'rotate' && st.now.owner && guestNames[st.now.owner] ? 'Now playing · ' + guestNames[st.now.owner] + '’s turn' : 'Now playing';
+      if (castTitle.textContent !== castTitleText) { castTitle.textContent = castTitleText; castTitle.style.fontSize = ''; }
+      document.body.classList.toggle('tv-cast-playing', !!st.now);
+      $('tv-cast-artist').textContent = st.now ? st.now.track.artist : 'Point your phone camera at the code, pick a few genres, and the playlist bends toward everyone here.';
+      castShowArt(st.now ? st.now.track : null);
+      $('tv-cast-genres').replaceChildren.apply($('tv-cast-genres'), st.now ? tagList((st.now.track.genres || []).slice(0, 4)) : []);
       castAvatars.update(castEntries(st));
       castFight.update(st.fight || null);
       var tvNext = $('tv-cast-next'); tvNext.replaceChildren();
@@ -1188,11 +1240,12 @@
       comingUp.slice(0, 4).forEach(function (item) {
         var track = item.track || item, art = castArtwork(track), row = [];
         if (art) row.push(h('img', { class: 'tv-cast-next-art', src: art, alt: '', loading: 'lazy' }));
-        row.push(h('span', { class: 'tv-cast-next-copy' }, [h('strong', { text: track.title }), h('span', { text: track.artist })]));
-        if (item.mode === 'request') row.push(h('small', { class: 'tv-cast-request-label', text: 'REQUEST' }));
+        else if (CS) { var mini = h('canvas', { class: 'tv-cast-next-art', width: '96', height: '96', 'aria-hidden': 'true' }); CS.cover(mini, track); row.push(mini); }
+        row.push(h('span', { class: 'tv-cast-next-copy' }, [h('strong', { text: track.title }), h('span', { text: item.mode === 'request' ? track.artist + (item.requester === 'Host' ? ' · host request' : ' · for ' + (item.requester || 'a guest')) : track.artist })]));
         tvNext.appendChild(h('li', { class: item.mode === 'request' ? 'is-request' : '' }, row));
       });
-      if (!comingUp.length) tvNext.appendChild(h('li', { class: 'tv-cast-empty', text: 'Songs will appear here.' }));
+      if (!comingUp.length) tvNext.appendChild(h('li', { class: 'tv-cast-empty', text: 'Songs show up here once someone joins.' }));
+      fitCastTitle();
       if (document.activeElement !== $('room-name') && $('room-name').value !== st.name) $('room-name').value = st.name || '';
       $('disc').checked = st.discoverable !== false;
       var people = {}; st.guests.forEach(function (g) { people[g.id] = g; });
@@ -1379,7 +1432,7 @@
     var reg = null; try { reg = JSON.parse(lsGet(regKey) || 'null'); } catch (e) { reg = null; }
     function saveReg() { lsSet(regKey, JSON.stringify(reg)); savePrefs(reg); }
     var params = new URLSearchParams(location.search);
-    var es = null, st = null, findOpen = Object.create(null), goneAt = 0, requestDetails = null, duelUI = null;
+    var es = null, st = null, findOpen = Object.create(null), goneAt = 0, requestDetails = null, duelUI = null, dressUI = null;
 
     app.replaceChildren(h('div', { class: 'wrap guest-wrap' }, [
       h('header', { class: 'top guest-top' }, [h('div', { class: 'guest-brandline' }, [h('a', { class: 'brand', href: '/', 'aria-label': 'Room Blend home' }, [h('img', { src: '/brand-mark.svg', alt: '' }), h('span', null, ['room ', h('b', { text: 'blend' })])]), h('span', { class: 'room-pill', text: 'ROOM ' + code })]), h('div', null, [h('h1', { id: 'gv-title-h', text: 'Room ' + code }), h('p', { id: 'g-sub', text: 'Pick genres, or name artists and songs you like. The room\'s music shifts to fit everyone who is here.' })])]),
@@ -1474,6 +1527,14 @@
         post: function (action, body) { return http('POST', '/api/rooms/' + code + '/fight/' + action, body || {}, auth()); },
       }) : null;
       if (!duelUI) duelEl = h('section', { hidden: 'hidden' });
+      // The dressing room: guests pick their pixel character, and earn more parts by staying (public/dressing.js).
+      var dressMount = h('div', { class: 'dr' });
+      dressUI = window.RoomBlendDressing ? window.RoomBlendDressing.create(dressMount, {
+        color: function (me) { return COLORS[(me && me.color || 0) % COLORS.length]; },
+        save: function (look) { return http('PATCH', '/api/rooms/' + code + '/guests/' + reg.id, { look: look }, auth()).then(function (r) { return r.ok; }, function () { return false; }); },
+        onNew: function (n) { var b = $('gv-dress-new'); if (b) { b.hidden = !n; b.textContent = n + ' new'; } },
+        account: { code: code, gid: reg.id, gkey: reg.key },
+      }) : null;
       $('glive-sec').replaceChildren(
         h('section', { class: 'playback-tracker' }, [
         h('div', { class: 'now' }, [
@@ -1488,6 +1549,7 @@
         h('section', { class: 'panel' }, [h('div', { class: 'sec-h' }, [h('h2', { text: 'Request a song' })]), h('p', { class: 'hint', text: 'Ask the host to play any song. It does not need to be in the room’s music library.' }), h('form', { id: 'guest-request-form', class: 'guest-add-song', autocomplete: 'off', 'aria-label': 'Request a song' }, [h('label', { htmlFor: 'guest-request-title', text: 'Song' }), h('input', { id: 'guest-request-title', type: 'text', maxlength: '100', required: 'required', autocomplete: 'off', placeholder: 'Song title' }), h('label', { htmlFor: 'guest-request-artist', text: 'Artist' }), h('input', { id: 'guest-request-artist', type: 'text', maxlength: '100', required: 'required', autocomplete: 'off', placeholder: 'Artist name' }), h('p', { class: 'hint guest-request-status', id: 'guest-request-search-status', role: 'status' }), h('p', { class: 'hint guest-request-status', id: 'guest-request-hint', role: 'status' })])]),
         duelEl,
         (requestDetails = h('details', { class: 'secondary', id: 'gv-request-details' }, [h('summary', { text: 'Requested songs' }), h('ol', { class: 'gnext', id: 'gv-requests' })])),
+        h('details', { class: 'secondary dress', id: 'gv-dress' }, [h('summary', null, ['Your character on the TV ', h('span', { class: 'dr-badge', id: 'gv-dress-new', hidden: 'hidden' })]), dressMount]),
         h('details', { class: 'secondary', id: 'gv-preferences-details' }, [h('summary', { text: 'Profile & music preferences' }), picksSection()]),
         h('details', { class: 'secondary', id: 'gv-played-sec' }, [h('summary', { text: 'Played while you were here' }),
           h('div', { class: 'sec-h' }, [h('span', { class: 'meta', id: 'gv-played-n' })]),
@@ -1777,6 +1839,7 @@
       if (me && reg && typeof me.lookupGenres === 'boolean' && me.lookupGenres !== !!reg.lookupGenres) { reg.lookupGenres = me.lookupGenres; saveReg(); if (picksSection.refresh) picksSection.refresh(); }
       if (me && Array.isArray(me.artists) && reg) { var ch = JSON.stringify([me.artists, me.songs, me.genres]) !== JSON.stringify([reg.artists || [], reg.songs || [], reg.genres || []]); if (ch) { reg.artists = me.artists; reg.songs = me.songs; reg.genres = me.genres || []; saveReg(); if (picksSection.refresh) picksSection.refresh(); } }
       if (duelUI) duelUI.update(s.fights);
+      if (dressUI && me) dressUI.update(me);
       renderPlayed(s);
       $('gv-ask').hidden = !(me && me.ask && !me.away);
       $('gv-sit').setAttribute('aria-pressed', me && me.sit ? 'true' : 'false');
