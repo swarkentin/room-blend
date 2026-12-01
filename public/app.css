@@ -1045,6 +1045,11 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .playlists .pl-yt .row { display: flex; gap: 8px; }
 .playlists .pl-yt input { flex: 1; min-width: 0; }
 .yt-key-more { margin-top: 10px; }
+/* "Can't find it?" under a request search box: a quiet text button that opens the artist field. */
+.sr-manual { grid-column: 1 / -1; text-align: left; background: none; border: 0; padding: 4px 0; margin: 2px 0 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; justify-self: start; }
+.sr-manual:hover { color: inherit; }
+.sr-manual[hidden] { display: none; }
+.guest-add-song [hidden], .host-add-song [hidden] { display: none !important; }
 
 /* ---- The dressing room on a guest's phone (public/dressing.js) ---- */
 .dress summary { display: flex; align-items: center; gap: 8px; }

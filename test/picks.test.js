@@ -86,6 +86,10 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   assert.strictEqual(dzAlbum.status, 200); assert.deepStrictEqual(dzAlbum.json.songs.map((s) => s.title), ['The Grudge', 'Schism']);
   assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/album/dz:abc`)).status, 400);
   assert.ok(viaDeezer.top && viaDeezer.top.kind === 'artist' && viaDeezer.top.name === 'TOOL', 'an artist named exactly what was typed is the top result');
+  // Browsers encode the colon ("dz%3A7"); the server must accept both spellings.
+  for (const enc of ['dz%3A7', 'dz%3a7']) assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/artist/${enc}`)).status, 200, 'encoded artist id ' + enc);
+  assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/album/dz%3A302127?all=1`)).status, 200, 'encoded album id');
+  assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/artist/dz%E0%A4%A`)).status, 400, 'a malformed escape is refused, not a crash');
   const top = await req('GET', `/api/rooms/${mk.code}/search/artist/dz:7`);
   assert.strictEqual(top.status, 200); assert.deepStrictEqual(top.json.songs.map((s) => [s.title, !!s.inRoom]), [['Sober', false], ['So What', true]]);
   assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/artist/7`)).status, 400);

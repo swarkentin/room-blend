@@ -20,12 +20,32 @@
   function $(id) { return document.getElementById(id); }
 
   // Song autocomplete is deliberately advisory: a guest can always submit the text they typed.
-  // The song field takes free text ("creep radiohead"): choosing a result fills in both fields and sends the request. The artist
-  // field narrows the search, and both together are the fallback for a song no search finds.
+  // One search box: type a song, an artist or both ("creep radiohead"), choose a result, and the request is sent. The artist field
+  // stays hidden unless the person chooses to enter a song search cannot find ("Can't find it?"), or presses Enter with no match.
   function songAutocomplete(code, titleInput, artistInput, status, headers, onSelect) {
     var results = h('div', { class: 'song-suggestions', role: 'listbox', 'aria-label': 'Matching songs' });
     artistInput.insertAdjacentElement('afterend', results);
-    if (!titleInput.getAttribute('placeholder') || titleInput.getAttribute('placeholder') === 'Song title') titleInput.setAttribute('placeholder', 'Search songs, or type a title');
+    var artistLabel = artistInput.previousElementSibling && artistInput.previousElementSibling.tagName === 'LABEL' ? artistInput.previousElementSibling : null;
+    var titleLabel = titleInput.previousElementSibling && titleInput.previousElementSibling.tagName === 'LABEL' ? titleInput.previousElementSibling : null;
+    var manualBtn = h('button', { type: 'button', class: 'link-btn sr-manual', text: 'Can’t find it? Enter the song and artist yourself' });
+    results.insertAdjacentElement('afterend', manualBtn);
+    var manual = false;
+    function setManual(on, focusArtist) {
+      manual = !!on;
+      artistInput.hidden = !manual; if (artistLabel) artistLabel.hidden = !manual;
+      artistInput.required = manual;
+      manualBtn.textContent = manual ? 'Back to search' : 'Can’t find it? Enter the song and artist yourself';
+      if (titleLabel) titleLabel.textContent = manual ? 'Song' : 'Search';
+      titleInput.setAttribute('placeholder', manual ? 'Song title' : 'Search for a song or an artist');
+      titleInput.setAttribute('aria-label', manual ? 'Song title' : 'Search for a song or an artist');
+      if (manual && focusArtist) artistInput.focus();
+    }
+    manualBtn.addEventListener('click', function () {
+      live.cancel(); clear();
+      if (manual) { setManual(false); artistInput.value = ''; status.textContent = ''; titleInput.focus(); return; }
+      setManual(true, true); status.textContent = 'Type the song and the artist, then press Enter.';
+    });
+    setManual(false);
     var shown = null;
     function clear() { results._view = (results._view || 0) + 1; results.replaceChildren(); results.hidden = true; shown = null; }
     function pick(song) {
@@ -68,12 +88,13 @@
           .forEach(function (a) { var r = openRow(a, 'artist', false); if (r) results.appendChild(r); });
         (data.albums || []).slice(0, 2).forEach(function (al) { var r = openRow(al, 'album', false); if (r) results.appendChild(r); });
       }
-      status.textContent = interim ? 'Looking for more…' : 'Choose a match, or keep typing your own song.';
+      status.textContent = interim ? 'Looking for more…' : 'Choose a song to request it.';
     }
     var live = liveSearch({
       query: function () { return titleInput.value.trim() || artistInput.value.trim(); },
       url: function () {
-        var params = new URLSearchParams(), title = titleInput.value.trim(), artist = artistInput.value.trim();
+        // Searching, the box is free text; entering a song by hand, the artist narrows it.
+        var params = new URLSearchParams(), title = titleInput.value.trim(), artist = manual ? artistInput.value.trim() : '';
         if (title) params.set('title', title);
         if (artist) params.set('artist', artist);
         return '/api/rooms/' + code + '/search?' + params.toString();
@@ -89,6 +110,22 @@
     function close() { live.cancel(); clear(); }
     keyNav(titleInput, results, close);
     keyNav(artistInput, results, close);
+    // Enter in the search box chooses the first match; with none, it opens the artist field so the song can be sent as typed.
+    titleInput.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || manual) return;
+      e.preventDefault();
+      var first = results.hidden ? null : results.querySelector('button.song-suggestion');
+      if (first) first.click();
+      else if (titleInput.value.trim()) { close(); setManual(true, true); status.textContent = 'No match chosen. Add the artist to request it as typed.'; }
+    });
+    // A request needs an artist: never send one without (the field may still be hidden).
+    if (titleInput.form) titleInput.form.addEventListener('submit', function (e) {
+      if (artistInput.value.trim()) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      close(); setManual(true, true); status.textContent = 'Add the artist to request it as typed.';
+    });
+    // After a request is sent: back to one search box.
+    results.reset = function () { live.reset(); clear(); setManual(false); status.textContent = ''; };
     return results;
   }
   function pct(v) { return Math.round(v * 100); }
@@ -219,7 +256,7 @@
   // tag 'button' makes the whole row the action (request forms, block list); 'div' rows hold buttons of their own.
   function resultRow(o) {
     var art = o.art === undefined ? null : h('span', { class: 'sr-art' + (o.round ? ' round' : ''), 'aria-hidden': 'true' },
-      o.art ? [h('img', { src: o.art, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' })] : []);
+      o.art ? [h('img', { src: o.art, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: function () { this.remove(); } })] : []); // a cover that fails leaves the plain tile
     var props = { class: (o.cls ? o.cls + ' ' : '') + 'sr-row' + (o.top ? ' sr-top' : '') };
     if (o.tag === 'button') props.type = 'button';
     for (var k in (o.attrs || {})) props[k] = o.attrs[k];
@@ -809,7 +846,7 @@
     $('host-request-artist').addEventListener('keydown', function (e) {
       if (e.key === 'Enter') { e.preventDefault(); $('host-request-form').requestSubmit(); }
     });
-    $('host-request-form').addEventListener('submit', async function (e) { e.preventDefault(); var result = await post('requests', { title: $('host-request-title').value, artist: $('host-request-artist').value }); $('host-request-hint').textContent = result.ok ? 'Added to the jukebox.' : (result.data && result.data.error) || 'Could not add that request.'; if (result.ok) { $('host-request-title').value = ''; $('host-request-artist').value = ''; $('host-request-search-status').textContent = ''; $('host-request-form').querySelector('.song-suggestions').hidden = true; } });
+    $('host-request-form').addEventListener('submit', async function (e) { e.preventDefault(); var result = await post('requests', { title: $('host-request-title').value, artist: $('host-request-artist').value }); $('host-request-hint').textContent = result.ok ? 'Added to the jukebox.' : (result.data && result.data.error) || 'Could not add that request.'; if (result.ok) { $('host-request-title').value = ''; $('host-request-artist').value = ''; $('host-request-search-status').textContent = ''; $('host-request-form').querySelector('.song-suggestions').reset(); } });
     $('btn-next').addEventListener('click', function () { post('advance'); });
     $('btn-pause').addEventListener('click', function () {
       if (S.paused) { S.prov.resume(); S.paused = false; $('btn-pause').textContent = 'Pause'; post('player', { event: 'pause-state', paused: false }); }
@@ -1532,7 +1569,7 @@
       );
       songAutocomplete(code, $('guest-request-title'), $('guest-request-artist'), $('guest-request-search-status'), auth(), function () { $('guest-request-form').requestSubmit(); });
       $('guest-request-artist').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('guest-request-form').requestSubmit(); } });
-      $('guest-request-form').addEventListener('submit', async function (e) { e.preventDefault(); var hint = $('guest-request-hint'); var result = await http('POST', '/api/rooms/' + code + '/request', { title: $('guest-request-title').value, artist: $('guest-request-artist').value }, auth()); hint.textContent = result.ok ? 'Request added to the queue.' : (result.data && result.data.error) || 'Could not add that request.'; if (result.ok) { $('guest-request-title').value = ''; $('guest-request-artist').value = ''; $('guest-request-search-status').textContent = ''; $('guest-request-form').querySelector('.song-suggestions').hidden = true; } });
+      $('guest-request-form').addEventListener('submit', async function (e) { e.preventDefault(); var hint = $('guest-request-hint'); var result = await http('POST', '/api/rooms/' + code + '/request', { title: $('guest-request-title').value, artist: $('guest-request-artist').value }, auth()); hint.textContent = result.ok ? 'Request added to the queue.' : (result.data && result.data.error) || 'Could not add that request.'; if (result.ok) { $('guest-request-title').value = ''; $('guest-request-artist').value = ''; $('guest-request-search-status').textContent = ''; $('guest-request-form').querySelector('.song-suggestions').reset(); } });
       if (st) renderLive(st);
       connect(); startBeats();
     }
@@ -1955,7 +1992,7 @@
       e.preventDefault();
       var title = $('remote-request-title').value.trim(), artist = $('remote-request-artist').value.trim();
       var r = await act('request', { title: title, artist: artist });
-      if (r && r.ok) { $('remote-request-title').value = ''; $('remote-request-artist').value = ''; $('remote-request-status').textContent = 'Added to the room’s request queue.'; }
+      if (r && r.ok) { $('remote-request-title').value = ''; $('remote-request-artist').value = ''; var sg = $('remote-request-form').querySelector('.song-suggestions'); if (sg) sg.reset(); $('remote-request-status').textContent = 'Added to the room’s request queue.'; }
     });
     var es = new EventSource('/api/rooms/' + code + '/events?remote=1');
     es.onmessage = function (m) { try { update(JSON.parse(m.data)); } catch (e) { /* ignore malformed update */ } };

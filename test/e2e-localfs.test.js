@@ -107,6 +107,7 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     assert.strictEqual(await host.locator('details:has(#host-request-form)').count(), 0);
     assert.strictEqual(await host.locator('#host-request-form button[type=submit]').count(), 0);
     await host.fill('#host-request-title', 'Rock One');
+    await host.click('#host-request-form .sr-manual');
     await host.fill('#host-request-artist', 'Band A');
     await host.press('#host-request-artist', 'Enter');
     await host.waitForFunction(() => document.querySelector('#host-request-hint').textContent === 'Added to the jukebox.');
