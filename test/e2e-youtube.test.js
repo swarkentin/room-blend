@@ -172,20 +172,25 @@ const yt = http.createServer((req, res) => {
       return box.width / box.height;
     });
     assert.ok(Math.abs(castPlayerRatio - 16 / 9) < 0.02); ok('TV / cast view keeps the YouTube player in a widescreen frame');
-    assert.strictEqual(await host.evaluate(() => getComputedStyle(document.querySelector('.tv-cast-orb.orb-one')).animationName), 'cast-drift-one'); ok('TV / cast view animates a slow ambient background');
-    await host.emulateMedia({ reducedMotion: 'reduce' });
-    assert.strictEqual(await host.evaluate(() => getComputedStyle(document.querySelector('.tv-cast-orb.orb-one')).animationName), 'none'); ok('TV / cast background motion respects reduced-motion preferences');
+    const castVideo = await host.evaluate(() => { const d = document.querySelector('#yt-dock').getBoundingClientRect(), a = document.querySelector('#tv-cast-art').getBoundingClientRect(); return { dx: Math.abs(d.left - a.left), dy: Math.abs(d.top - a.top), dw: Math.abs(d.width - a.width) }; });
+    assert.ok(castVideo.dx < 3 && castVideo.dy < 3 && castVideo.dw < 3, JSON.stringify(castVideo)); ok('on the TV the video sits where the artwork goes, not on top of the words');
+    const frameOf = () => host.evaluate(() => document.querySelector('#tv-cast-canvas').toDataURL('image/jpeg', 0.5));
+    assert.ok(await host.evaluate(() => window.CastScenes.NAMES.includes(document.querySelector('#tv-cast-canvas').dataset.scene))); ok('the TV background shows one of the scenes');
+    const f1 = await frameOf(); await host.waitForTimeout(400);
+    assert.notStrictEqual(await frameOf(), f1); ok('TV / cast view animates its background');
+    await host.emulateMedia({ reducedMotion: 'reduce' }); await host.waitForTimeout(200);
+    const f2 = await frameOf(); await host.waitForTimeout(400);
+    assert.strictEqual(await frameOf(), f2); ok('TV / cast background holds still when reduced motion is preferred');
     await host.emulateMedia({ reducedMotion: 'no-preference' });
-    const titleSizing = await host.evaluate(() => {
-      const title = document.querySelector('#tv-cast-title');
-      const regularSize = parseFloat(getComputedStyle(title).fontSize);
-      title.classList.add('is-extra-long');
-      const longSize = parseFloat(getComputedStyle(title).fontSize);
-      const lineClamp = getComputedStyle(title).webkitLineClamp;
-      title.classList.remove('is-extra-long');
-      return { regularSize, longSize, lineClamp };
+    const titleSizing = await host.evaluate(async () => {
+      const title = document.querySelector('#tv-cast-title'), artist = document.querySelector('#tv-cast-artist');
+      const shortSize = parseFloat(getComputedStyle(title).fontSize);
+      title.textContent = 'The Ballad of the Very Long Song Title That Goes On and On (Live at the Hollywood Bowl, Remastered)';
+      window.dispatchEvent(new Event('resize')); await new Promise((r) => setTimeout(r, 50));
+      const t = title.getBoundingClientRect(), a = artist.getBoundingClientRect();
+      return { shortSize, longSize: parseFloat(getComputedStyle(title).fontSize), fits: title.scrollWidth <= title.clientWidth + 1, clear: t.bottom <= a.top + 1 };
     });
-    assert.ok(titleSizing.longSize < titleSizing.regularSize && titleSizing.lineClamp === '2'); ok('long TV / cast titles shrink and clamp so the artist and queue stay visible');
+    assert.ok(titleSizing.longSize < titleSizing.shortSize && titleSizing.fits && titleSizing.clear, JSON.stringify(titleSizing)); ok('long TV / cast titles shrink to fit their column and never run into the artist line');
     await host.click('#tv-cast-exit');
 
     // let the guest finish settling in (4 s) so the queue is stable, then end whatever is playing
