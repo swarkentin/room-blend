@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const Engine = require('./lib/engine');
-const { Room, rid } = require('./lib/room');
+const { Room, rid, cleanPlaylist, cleanPlaylistName } = require('./lib/room');
 const L = require('./lib/log');
 const { createClient } = require('./lib/musicbrainz');
 const Deezer = require('./lib/deezer');
@@ -439,6 +439,31 @@ async function artistGenres(artist) {
   return genres;
 }
 
+// A house playlist can be 500 songs with covers: allow its request body to be that big (about 150 KB), with room to spare.
+const PLAYLIST_BODY = 512 * 1024;
+const MAX_PLAYLISTS = 50; // per account
+
+// Learn room genres for house-playlist songs that arrived without any, from their artists (background MusicBrainz lookups,
+// cached for every room). One pass per room at a time; the room re-plans when new genres arrive, at most every few artists.
+const tagging = new Set();
+/** @param {any} room */
+async function tagHousePlaylist(room) {
+  if (tagging.has(room.code) || process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') return;
+  tagging.add(room.code);
+  try {
+    let changed = 0;
+    for (const artist of room.untaggedPlaylistArtists().slice(0, 120)) {
+      if (rooms.get(room.code) !== room) break; // the room was reset or expired
+      let genres = [];
+      try { genres = (await artistGenres(artist)).map((g) => g.genre); } catch (e) { L.debug('playlist.tag_failed', { message: String(e && e.message || e).slice(0, 80) }); }
+      // An artist MusicBrainz knows nothing about is remembered as "nothing" too, so it is not asked again on every pass.
+      if (!genres.length) { room.artistTags.set(Engine.normKey(artist), []); continue; }
+      if (room.setArtistTags(artist, genres) && ++changed % 5 === 0) { room.rebuildCatalog(); room.rebuild(null, true); notify(room.code); }
+    }
+    if (changed % 5) { room.rebuildCatalog(); room.rebuild(null, true); notify(room.code); saveRooms(); }
+  } finally { tagging.delete(room.code); }
+}
+
 // Mark songs the room already has ("inRoom") and what it is doing with them ("state": playing, queued or requested).
 /** @param {any} room @param {any[]} songs */
 function markSongs(room, songs, have = room.songKeys(), states = room.songStates()) {
@@ -624,6 +649,30 @@ async function api(req, res, url) {
         .map((r) => ({ code: r.code, name: r.name, createdAt: r.createdAt, touchedAt: r.touchedAt, people: r.active().length, expiresAt: r.touchedAt + OWNED_ROOM_TTL_MS }));
       return sendJson(res, 200, { rooms: mine });
     }
+    // House playlists kept by this account: a library the host builds ahead of time and picks from for each night.
+    //   GET /api/me/playlists          names and sizes, newest first
+    //   POST /api/me/playlists         { name, songs } -> a new playlist
+    //   GET|PUT|DELETE /api/me/playlists/:id   one playlist with its songs; PUT replaces its name and songs
+    if (parts[1] === 'playlists') {
+      if (m !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request refused.' });
+      if (parts.length === 2 && m === 'GET') return sendJson(res, 200, { playlists: await store.listPlaylists(user.id) });
+      const id = parts[2];
+      if (parts.length === 3 && !/^pl_[A-Za-z0-9_-]{1,40}$/.test(id)) return sendJson(res, 404, { error: 'playlist not found' });
+      if (parts.length === 3 && m === 'GET') {
+        const pl = await store.getPlaylist(user.id, id);
+        return pl ? sendJson(res, 200, { playlist: pl }) : sendJson(res, 404, { error: 'playlist not found' });
+      }
+      if (parts.length === 3 && m === 'DELETE') return (await store.deletePlaylist(user.id, id)) ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'playlist not found' });
+      if ((parts.length === 2 && m === 'POST') || (parts.length === 3 && m === 'PUT')) {
+        const body = await readBody(req, PLAYLIST_BODY);
+        // An empty playlist is allowed here (a new one, before songs are added); the room needs at least one song to play it.
+        const songs = (cleanPlaylist({ songs: Array.isArray(body.songs) ? body.songs : [] }) || { songs: [] }).songs, name = cleanPlaylistName(body.name);
+        if (m === 'POST' && (await store.listPlaylists(user.id)).length >= MAX_PLAYLISTS) return sendJson(res, 400, { error: `You can keep up to ${MAX_PLAYLISTS} playlists. Delete one to make room.` });
+        const saved = await store.savePlaylist(user.id, { id: m === 'PUT' ? id : undefined, name, songs });
+        return saved ? sendJson(res, m === 'POST' ? 201 : 200, { playlist: saved }) : sendJson(res, 404, { error: 'playlist not found' });
+      }
+      return sendJson(res, 404, { error: 'not found' });
+    }
     if (parts[1] === 'rooms' && parts[3] === 'reclaim' && parts.length === 4 && m === 'POST') {
       if (!sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request refused.' });
       const mine = rooms.get(String(parts[2]).toUpperCase());
@@ -750,7 +799,7 @@ async function api(req, res, url) {
     return;
   }
 
-  const body = m === 'GET' ? {} : await readBody(req, parts[2] === 'host' && parts[3] === 'library' ? 6 * 1024 * 1024 : parts[2] === 'host' && parts[3] === 'extras' ? 256 * 1024 : undefined);
+  const body = m === 'GET' ? {} : await readBody(req, parts[2] === 'host' && parts[3] === 'library' ? 6 * 1024 * 1024 : parts[2] === 'host' && (parts[3] === 'extras' || parts[3] === 'house') ? PLAYLIST_BODY : undefined);
 
   // Keep (or let go of) this room under the signed-in account. Needs the host key and a session.
   if (parts[2] === 'host' && parts[3] === 'claim' && parts.length === 4 && (m === 'POST' || m === 'DELETE')) {
@@ -909,7 +958,9 @@ async function api(req, res, url) {
     }
     if (act === 'advance' && m === 'POST') { room.advance(); }
     else if (act === 'opts' && m === 'POST') { room.setOpts(body); saveRooms(); }
-    else if (act === 'house' && m === 'POST') { room.setHouse(body); saveRooms(); }
+    // GET host/house: the house picks with the whole playlist (the host view carries only its name and size).
+    else if (act === 'house' && m === 'GET') return sendJson(res, 200, { house: room.house });
+    else if (act === 'house' && m === 'POST') { room.setHouse(body); saveRooms(); tagHousePlaylist(room); }
     else if (act === 'requests' && m === 'POST') {
       if (body.remove && typeof body.id === 'string') {
         if (!room.removeRequest(body.id)) return sendJson(res, 404, { error: 'request not found' });

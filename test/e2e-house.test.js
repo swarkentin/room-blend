@@ -21,7 +21,8 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     await host.goto(APP); await host.click('#start-room'); await host.waitForURL(/\/host\/[A-Z0-9]{5}$/);
     const code = host.url().split('/').pop();
     await host.waitForSelector('#house > summary');
-    assert.ok(/House picks/.test(await host.textContent('#house > summary')) && /off/.test(await host.textContent('#house > summary')));
+    // The badge fills in with the room's first update, a moment after the card appears.
+    await until(async () => /House picks/.test(await host.textContent('#house > summary')) && /off/.test(await host.textContent('#house > summary')), 8000, 'House picks badge says off');
     assert.strictEqual((await host.textContent('#now-title')).trim(), 'Nothing yet'); ok('a new room plays nothing, and the House picks card says it is off');
 
     await host.click('#house > summary');
