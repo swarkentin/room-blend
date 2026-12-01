@@ -170,4 +170,18 @@ const inList = new Set(playlist.songs.map(key));
   ok('YouTube without a key: the room chooses only songs with a known video, cycles them, and keeps the setting');
 }
 
+// ---- "Our playlist": the house's genres and artists do not apply ----
+{
+  const r = mk();
+  r.setHouse({ enabled: true, genres: ['metal'], artists: ['Grimhold 0'], playlist, only: true, mode: 'always' });
+  const hg = r.houseGuest();
+  assert.deepStrictEqual([hg.genres, hg.artists], [[], []], 'only the playlist shapes the house');
+  assert.strictEqual(hg.songs.length, 12);
+  r.setHouse({ only: false });
+  assert.deepStrictEqual([r.houseGuest().genres, r.houseGuest().artists], [['metal'], ['Grimhold 0']], '"Our style" uses them again, kept meanwhile');
+  r.addGuest('Ana', ['jazz'], { immediate: true });
+  assert.deepStrictEqual(r.hostView().house.listeners, ['Ana'], 'the host view names who is shaping the music');
+  ok('"Our playlist" ignores the house genres and artists (kept for "Our style"), and the host view names the listeners');
+}
+
 console.log(n + ' playlist checks passed');

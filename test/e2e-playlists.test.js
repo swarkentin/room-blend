@@ -34,8 +34,10 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     await host.route((u) => /\/search\/album\/dz(:|%3A)900$/.test(u.pathname), (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ songs: ALBUM }) }));
     await host.goto(APP); await host.click('#start-room'); await host.waitForURL(/\/host\/[A-Z0-9]{5}$/);
     const code = host.url().split('/').pop();
-    await host.waitForSelector('#playlists > summary');
-    await host.click('#playlists > summary');
+    await host.waitForSelector('#house > summary');
+    await host.click('#house > summary');
+    await host.check('#house-use-playlist'); // "Our playlist, shaped by guests" shows the playlist editor
+    assert.ok(/Add songs to the playlist/.test(await host.textContent('#house-now')));
     assert.ok(/No songs yet/.test(await host.textContent('#playlists .pl-summary')));
     assert.ok(/kept with this room/.test(await host.textContent('#playlists .pl-where')), 'without accounts, the playlist lives with the room');
     ok('the House playlist card starts empty and says where the playlist is kept');
@@ -78,13 +80,14 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
 
     // ---- play it: only this playlist ----
     await host.fill('#pl-name', 'Friday patio');
-    await host.check('#pl-use'); await host.check('#pl-only');
-    await host.click('#pl-save');
-    await until(async () => /only this playlist/.test(await host.textContent('#pl-status')), 6000, 'saved');
+    assert.ok(/plays only “Friday patio” \(6 songs\).*Not saved yet/.test(await host.textContent('#house-now')), await host.textContent('#house-now'));
+    await host.click('#house-save');
+    await until(async () => /^Saved\.$/.test((await host.textContent('#house-status')).trim()), 6000, 'saved');
+    assert.ok(/Nobody is here yet/.test(await host.textContent('#house-now')));
     await until(async () => (await host.textContent('#now-title')).trim() !== 'Nothing yet', 10000, 'music starts');
     const titles = ['Blue Lantern', 'Night Ferry', 'Harbour Lights', 'Low Tide Waltz', 'Iron Tide', 'Black Anvil'];
     assert.ok(titles.includes((await host.textContent('#now-title')).trim()), 'it plays a playlist song: ' + await host.textContent('#now-title'));
-    await until(async () => /6 songs, playing/.test(await host.textContent('#playlists > summary')), 6000, 'badge');
+    await until(async () => /your playlist, playing/.test(await host.textContent('#house > summary')), 6000, 'badge');
     ok('saving with "only this playlist" starts the room on the playlist, with nobody here');
 
     // ---- a jazz fan arrives and pulls the jazz forward ----
@@ -101,19 +104,22 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     ok("a guest's genres decide which playlist songs come next, and nothing outside the playlist plays");
 
     // ---- a reload brings it back ----
-    await host.reload(); await host.waitForSelector('#playlists > summary');
-    await host.click('#playlists > summary');
+    await host.reload(); await host.waitForSelector('#house > summary');
+    await host.click('#house > summary');
     await until(async () => (await host.locator('#pl-songs li').count()) === 6, 8000, 'songs after reload');
     assert.strictEqual(await host.inputValue('#pl-name'), 'Friday patio');
-    assert.ok(await host.isChecked('#pl-use') && await host.isChecked('#pl-only'));
+    assert.ok(await host.isChecked('#house-use-playlist'));
+    await until(async () => /Ana’s taste decides/.test(await host.textContent('#house-now')), 6000, 'the sentence names the guest');
     ok('after a reload the playlist, its name and its settings are back');
 
     // ---- keep it, but stop playing it ----
-    await host.uncheck('#pl-use'); await host.click('#pl-save');
-    await until(async () => /^Saved\.$/.test((await host.textContent('#pl-status')).trim()), 6000, 'saved off');
+    await host.check('#house-use-off'); await host.click('#house-save');
+    await until(async () => /guests only/.test(await host.textContent('#house > summary')), 6000, 'saved off');
     const house = await host.evaluate(async (c) => (await (await fetch('/api/rooms/' + c + '/host/house', { headers: window.RoomBlendHost.headers })).json()).house, code);
-    assert.ok(house.playlist && house.playlist.songs.length === 6 && house.playlistOn === false && house.only === false);
-    ok('unticking "Play this playlist" keeps the playlist with the room without playing it');
+    assert.ok(house.playlist && house.playlist.songs.length === 6 && house.enabled === false);
+    await host.check('#house-use-playlist');
+    assert.strictEqual(await host.locator('#pl-songs li').count(), 6, 'switching back finds the playlist as it was');
+    ok('choosing "Guests’ picks only" keeps the playlist with the room without playing it');
 
     assert.deepStrictEqual(errors, [], 'no browser errors: ' + errors.join(' | ')); ok('no browser errors');
     console.log('\n' + passed + ' checks passed');

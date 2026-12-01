@@ -929,8 +929,10 @@
       }));
       var body = h('div', { class: 'srcbody', id: 'sp-body' }, [P.render(ctx)]);
       var sourceReady = P.ready() || (P.kind === 'manual' && !!lsGet('rb-source'));
-      var settings = h('details', { class: 'source-settings' });
-      settings.open = !sourceReady;
+      // Open while setup is needed; once ready, stay as the host left it (a rebuild must not snap it shut under them).
+      var prevSettings = box.querySelector('details.source-settings');
+      var settings = h('details', { class: 'source-settings', 'data-ready': sourceReady ? '1' : '0' });
+      settings.open = !sourceReady || !!(prevSettings && prevSettings.getAttribute('data-ready') === '1' && prevSettings.open);
       settings.appendChild(h('summary', { class: 'source-summary' }, [
         h('span', { text: 'Music source' }), h('strong', { text: P.name }),
         h('span', { class: 'source-state', text: sourceReady ? 'Ready' : 'Setup needed' }),
@@ -1155,7 +1157,6 @@
         $('btn-pause').textContent = S.paused ? 'Resume' : 'Pause';
       }
       if (window.RoomBlendHouse) window.RoomBlendHouse.update(st);
-      if (window.RoomBlendPlaylists) window.RoomBlendPlaylists.update(st);
       if (window.RoomBlendOnboard && S.prov) window.RoomBlendOnboard.update(st, { sourceReady: !!(S.prov.ready() || (S.prov.kind === 'manual' && !!lsGet('rb-source'))), sourceName: S.prov.name });
       refreshIfSafe();
       saveSnap(code, st);
