@@ -4,7 +4,8 @@ const { createClient } = require('../lib/deezer');
 
 const ok = (msg) => console.log('  ok  ' + msg);
 const reply = (data) => ({ ok: true, status: 200, json: async () => data });
-const track = (id, title, artist, albumId, album) => ({ id, title, title_short: title, artist: { id: 1, name: artist }, album: { id: albumId, title: album } });
+const COVER = 'https://e-cdns-images.dzcdn.net/images/cover/abc123/250x250-000000-80-0-0.jpg';
+const track = (id, title, artist, albumId, album) => ({ id, title, title_short: title, duration: 300, artist: { id: 1, name: artist }, album: { id: albumId, title: album, cover_medium: COVER } });
 
 (async () => {
   {
@@ -12,7 +13,7 @@ const track = (id, title, artist, albumId, album) => ({ id, title, title_short: 
     const dz = createClient({
       fetchImpl: async (url) => {
         const u = new URL(String(url)); asked.push(u.pathname + '?' + u.searchParams.get('q'));
-        if (u.pathname === '/search/artist') return reply({ data: [{ id: 1, name: 'TOOL' }, { id: 2, name: 'Toolbox' }, { id: 3, name: 'TOOL' }] });
+        if (u.pathname === '/search/artist') return reply({ data: [{ id: 1, name: 'TOOL', nb_fan: 900, picture_medium: 'https://cdn-images.dzcdn.net/images/artist/t/250x250.jpg' }, { id: 2, name: 'Toolbox', picture_medium: 'https://evil.example/x.jpg' }, { id: 3, name: 'TOOL' }] });
         return reply({ data: [
           track(10, 'Schism', 'TOOL', 100, 'Lateralus'),
           track(11, 'Lateralus', 'TOOL', 100, 'Lateralus'),
@@ -24,10 +25,14 @@ const track = (id, title, artist, albumId, album) => ({ id, title, title_short: 
     });
     const r = await dz.search('tool');
     assert.deepStrictEqual(asked.sort(), ['/search/artist?tool', '/search?tool']);
-    assert.deepStrictEqual(r.artists, [{ name: 'TOOL', songs: 0, source: 'deezer' }, { name: 'Toolbox', songs: 0, source: 'deezer' }]);
+    assert.deepStrictEqual(r.artists, [
+      { name: 'TOOL', songs: 0, source: 'deezer', id: 'dz:1', artwork: 'https://cdn-images.dzcdn.net/images/artist/t/250x250.jpg', fans: 900 },
+      { name: 'Toolbox', songs: 0, source: 'deezer', id: 'dz:2' }, // a picture from anywhere but Deezer's servers is dropped
+    ]);
     assert.deepStrictEqual(r.songs.map((s) => s.title), ['Schism', 'Lateralus', 'Sober']);
     assert.ok(r.songs.every((s) => s.source === 'deezer' && s.artist === 'TOOL'));
-    assert.deepStrictEqual(r.albums, [{ id: 'dz:100', title: 'Lateralus', artist: 'TOOL' }, { id: 'dz:101', title: 'Undertow', artist: 'TOOL' }]);
+    assert.deepStrictEqual(r.albums, [{ id: 'dz:100', title: 'Lateralus', artist: 'TOOL', source: 'deezer', artwork: COVER }, { id: 'dz:101', title: 'Undertow', artist: 'TOOL', source: 'deezer', artwork: COVER }]);
+    assert.deepStrictEqual(r.songs[0], { title: 'Schism', artist: 'TOOL', source: 'deezer', id: 'dz:10', album: 'Lateralus', albumId: 'dz:100', artwork: COVER, duration: 300 });
     ok('a search maps Deezer tracks, artists and albums to the room search shape, without duplicates');
 
     await dz.search('Tool  ');
@@ -41,7 +46,7 @@ const track = (id, title, artist, albumId, album) => ({ id, title, title_short: 
     const r = await dz.search('Hurt', 'Johnny "Cash"');
     assert.strictEqual(q, 'track:"Hurt" artist:"Johnny  Cash"');
     assert.deepStrictEqual(r.artists, []); assert.deepStrictEqual(r.albums, []);
-    assert.deepStrictEqual(r.songs, [{ title: 'Hurt', artist: 'Johnny Cash', source: 'deezer' }]);
+    assert.deepStrictEqual(r.songs.map((x) => [x.title, x.artist, x.id]), [['Hurt', 'Johnny Cash', 'dz:1']]);
     ok('a title with an artist is one precise request, with quotes in names made safe');
   }
 
@@ -75,14 +80,23 @@ const track = (id, title, artist, albumId, album) => ({ id, title, title_short: 
 
   {
     let path = '';
-    const dz = createClient({ fetchImpl: async (url) => { path = new URL(String(url)).pathname; return reply({ data: [
-      track(1, 'The Grudge', 'TOOL', 100, 'Lateralus'), track(2, 'Eon Blue Apocalypse', 'TOOL', 100, 'Lateralus'), track(3, 'The Patient', 'TOOL', 100, 'Lateralus'),
-      track(4, 'Mantra', 'TOOL', 100, 'Lateralus'), track(5, 'Schism', 'TOOL', 100, 'Lateralus'), track(6, 'Parabol', 'TOOL', 100, 'Lateralus'),
-    ] }); } });
+    let calls = 0;
+    const albumTracks = ['The Grudge', 'Eon Blue Apocalypse', 'The Patient', 'Mantra', 'Schism', 'Parabol'].map((t, i) => ({ id: i + 1, title: t, duration: 200, explicit_lyrics: i === 0, preview: 'https://cdnt-preview.dzcdn.net/api/1/1/a/b/c/0/x.mp3?hdnea=exp=1~acl=/api/1/1/a/b/c/0/x.mp3*~hmac=ab12', artist: { name: 'TOOL' } }));
+    const dz = createClient({ fetchImpl: async (url) => {
+      calls++; path = new URL(String(url)).pathname;
+      if (path === '/artist/7/top') return reply({ data: [track(1, 'Sober', 'TOOL', 101, 'Undertow'), track(2, 'Schism', 'TOOL', 100, 'Lateralus')] });
+      return reply({ id: 100, title: 'Lateralus', cover_medium: COVER, tracks: { data: albumTracks } });
+    } });
     const songs = await dz.albumTracks('dz:100');
-    assert.strictEqual(path, '/album/100/tracks');
-    assert.strictEqual(songs.length, 5); assert.deepStrictEqual(songs[0], { title: 'The Grudge', artist: 'TOOL' });
+    assert.strictEqual(path, '/album/100');
+    assert.strictEqual(songs.length, 5);
+    assert.deepStrictEqual(songs[0], { title: 'The Grudge', artist: 'TOOL', source: 'deezer', id: 'dz:1', album: 'Lateralus', albumId: 'dz:100', artwork: COVER, duration: 200, explicit: true, preview: albumTracks[0].preview });
+    assert.strictEqual((await dz.albumTracks('dz:100', { limit: 50 })).length, 6);
+    assert.strictEqual(calls, 1, 'the album is fetched once and remembered');
     assert.deepStrictEqual(await dz.albumTracks('../../user/1'), []);
-    ok('album tracks come from dz: ids only, five at most');
+    ok('albums come from dz: ids only: five songs to fill picks, or all with ?limit, each with cover, length and preview');
+    assert.deepStrictEqual((await dz.artistTop('dz:7')).map((x) => x.title), ['Sober', 'Schism']);
+    assert.deepStrictEqual(await dz.artistTop('7'), []);
+    ok("an artist's top songs come from dz: ids only");
   }
 })().catch((e) => { console.error(e); process.exitCode = 1; });

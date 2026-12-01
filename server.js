@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const Engine = require('./lib/engine');
-const { Room, rid } = require('./lib/room');
+const { Room, rid, cleanPlaylist, cleanPlaylistName } = require('./lib/room');
 const L = require('./lib/log');
 const { createClient } = require('./lib/musicbrainz');
 const Deezer = require('./lib/deezer');
@@ -288,7 +288,7 @@ const SECURITY = {
     `script-src 'self' ${SDK_O} ${YT_O}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com",
-    "img-src 'self' data: https://i.scdn.co https://i.ytimg.com",
+    "img-src 'self' data: https://i.scdn.co https://i.ytimg.com https://*.dzcdn.net", // Deezer covers and artist pictures in search
     `connect-src 'self' ${API_O} ${ACC_O} https: http:`, // https/http: hosts may connect their own music server
     `frame-src ${SDK_O} ${YT_O} https://www.youtube-nocookie.com`,
     "media-src 'self' blob: data: https: http:",
@@ -450,6 +450,146 @@ function sameOrigin(req) {
   } catch { return false; }
 }
 
+// An artist's room genres with vote counts ([{genre, count}], most voted first), from the database cache when there is one,
+// otherwise from MusicBrainz (whose client also remembers answers). Background priority: nobody is waiting on a search box.
+/** @param {string} artist @returns {Promise<Array<{genre: string, count: number}>>} */
+async function artistGenres(artist) {
+  const nameKey = Engine.normKey(artist);
+  const dbCache = USE_DB && dbReady && nameKey;
+  if (dbCache) {
+    try {
+      const hit = await store.getArtistGenres(nameKey);
+      if (hit !== undefined) return hit.map((x) => { const i = x.lastIndexOf('|'); return { genre: x.slice(0, i), count: Number(x.slice(i + 1)) || 0 }; });
+    } catch (e) { L.warn('db.read_failed', { what: 'artist_genres', message: String(e && e.message).slice(0, 100) }); }
+  }
+  const genres = await musicBrainz.lookupArtist(artist);
+  if (dbCache) store.putArtistGenres(nameKey, genres.map((g) => g.genre + '|' + g.count), genres.length ? 90 * 86400000 : 7 * 86400000).catch((e) => L.warn('db.write_failed', { what: 'artist_genres', message: String(e && e.message).slice(0, 100) }));
+  return genres;
+}
+
+// Songs the shared catalogue can play with no YouTube search ({title, artist, id, genres}), for hosts without a YouTube key.
+// The list changes slowly, so it is worked out at most every ten minutes and shared by every host.
+let knownCache = { at: 0, songs: /** @type {any[]} */ ([]) };
+async function knownSongs(now = Date.now()) {
+  if (now - knownCache.at < 10 * 60000) return knownCache.songs;
+  const title = (s) => s.replace(/\b([a-z])/g, (c) => c.toUpperCase()); // a lookup key is lower case; used only when no room logged the play
+  const rows = await store.knownSongs(catalog.quorum, 600, now);
+  const songs = [];
+  for (const r of rows) {
+    const [t, a] = String(r.key).split('|');
+    const song = { title: r.title || title(t || ''), artist: r.artist || title(a || ''), id: r.videoId, genres: (r.genres || []).filter((g) => Engine.GENRES.includes(g)).slice(0, 3) };
+    if (song.title && song.artist && /^[A-Za-z0-9_-]{11}$/.test(song.id)) songs.push(song);
+  }
+  // A song no room logged takes its artist's genres from the shared artist cache (stored answers only: no MusicBrainz request).
+  const untagged = songs.filter((x) => !x.genres.length).slice(0, 300);
+  for (let i = 0; i < untagged.length; i += 20) {
+    await Promise.all(untagged.slice(i, i + 20).map(async (x) => {
+      try {
+        const hit = await store.getArtistGenres(Engine.normKey(x.artist));
+        if (hit) x.genres = hit.map((g) => g.slice(0, g.lastIndexOf('|'))).filter((g) => Engine.GENRES.includes(g)).slice(0, 3);
+      } catch (e) { /* no genres for this one */ }
+    }));
+  }
+  knownCache = { at: now, songs };
+  return songs;
+}
+
+// Titles of YouTube videos by id, from YouTube's public oEmbed endpoint (no key). Used when a host pastes a YouTube playlist: the
+// player lists its video ids, and this names them. An unavailable, private or non-embeddable video comes back null.
+const OEMBED = process.env.YOUTUBE_OEMBED_URL || 'https://www.youtube.com/oembed';
+const oembedCache = new Map();
+/** @param {string[]} ids @returns {Promise<Record<string, {title: string, channel: string} | null>>} */
+async function videoTitles(ids) {
+  /** @type {Record<string, {title: string, channel: string} | null>} */
+  const out = {};
+  const todo = ids.filter((id) => { if (oembedCache.has(id)) { out[id] = oembedCache.get(id); return false; } return true; });
+  let next = 0;
+  async function worker() {
+    while (next < todo.length) {
+      const id = todo[next++];
+      let v = null;
+      try {
+        const u = new URL(OEMBED);
+        u.searchParams.set('url', 'https://www.youtube.com/watch?v=' + id); u.searchParams.set('format', 'json');
+        const r = await fetch(u, { signal: AbortSignal.timeout(5000) });
+        if (r.ok) { const j = /** @type {{title?: unknown, author_name?: unknown}} */ (await r.json()); if (j && typeof j.title === 'string') v = { title: j.title.slice(0, 200), channel: String(j.author_name || '').slice(0, 120) }; }
+        else if (r.status >= 500 || r.status === 429) { out[id] = null; continue; } // YouTube is struggling: do not remember the miss
+      } catch (e) { out[id] = null; continue; }
+      out[id] = v;
+      oembedCache.set(id, v);
+      if (oembedCache.size > 20000) oembedCache.delete(oembedCache.keys().next().value);
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return out;
+}
+
+// A house playlist can be 500 songs with covers: allow its request body to be that big (about 150 KB), with room to spare.
+const PLAYLIST_BODY = 512 * 1024;
+const MAX_PLAYLISTS = 50; // per account
+
+// Learn room genres for house-playlist songs that arrived without any, from their artists (background MusicBrainz lookups,
+// cached for every room). One pass per room at a time; the room re-plans when new genres arrive, at most every few artists.
+const tagging = new Set();
+/** @param {any} room */
+async function tagHousePlaylist(room) {
+  if (tagging.has(room.code) || process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') return;
+  tagging.add(room.code);
+  try {
+    let changed = 0;
+    for (const artist of room.untaggedPlaylistArtists().slice(0, 120)) {
+      if (rooms.get(room.code) !== room) break; // the room was reset or expired
+      let genres = [];
+      try { genres = (await artistGenres(artist)).map((g) => g.genre); } catch (e) { L.debug('playlist.tag_failed', { message: String(e && e.message || e).slice(0, 80) }); }
+      // An artist MusicBrainz knows nothing about is remembered as "nothing" too, so it is not asked again on every pass.
+      if (!genres.length) { room.artistTags.set(Engine.normKey(artist), []); continue; }
+      if (room.setArtistTags(artist, genres) && ++changed % 5 === 0) { room.rebuildCatalog(); room.rebuild(null, true); notify(room.code); }
+    }
+    if (changed % 5) { room.rebuildCatalog(); room.rebuild(null, true); notify(room.code); saveRooms(); }
+  } finally { tagging.delete(room.code); }
+}
+
+// Mark songs the room already has ("inRoom") and what it is doing with them ("state": playing, queued or requested).
+/** @param {any} room @param {any[]} songs */
+function markSongs(room, songs, have = room.songKeys(), states = room.songStates()) {
+  return songs.map((song) => {
+    const k = Engine.songKey(song.title, song.artist), out = { ...song };
+    if (have.has(k)) out.inRoom = true;
+    const state = states.get(k); if (state) out.state = state;
+    return out;
+  });
+}
+
+// One answer for a search box: the room's own matches and the outside service's, merged and ranked, plus a top result.
+// Outside results come ranked by popularity, so they lead, except that a song the room holds whose title is exactly what was
+// typed goes first. An artist whose name is exactly what was typed is the top result; otherwise the first song is.
+/** @param {any} room @param {string} query @param {{artists: any[], songs: any[]}} local @param {{artists: any[], songs: any[], albums: any[]} | null} external */
+function rankSearch(room, query, local, external) {
+  const q = Engine.normKey(query);
+  const ext = external || { artists: [], songs: [], albums: [] };
+  const exactLocal = local.songs.filter((x) => Engine.normKey(x.title) === q || Engine.normKey(x.title + ' ' + x.artist) === q);
+  const songs = new Map();
+  for (const song of [...exactLocal, ...ext.songs, ...local.songs]) {
+    const k = Engine.songKey(song.title, song.artist), prior = songs.get(k);
+    if (!prior) songs.set(k, song);
+    else for (const [f, v] of Object.entries(song)) if (prior[f] === undefined) prior[f] = v; // keep the first, fill in what it lacks
+  }
+  const artists = new Map();
+  for (const a of [...local.artists, ...ext.artists]) {
+    const k = Engine.normKey(a.name), prior = artists.get(k);
+    if (!prior) artists.set(k, { ...a }); else { for (const [f, v] of Object.entries(a)) if (prior[f] === undefined || (f === 'songs' && !prior.songs)) prior[f] = v; }
+  }
+  const exactFirst = (a, b) => (Engine.normKey(b.name) === q ? 1 : 0) - (Engine.normKey(a.name) === q ? 1 : 0);
+  const artistList = [...artists.values()].sort(exactFirst).slice(0, 8);
+  const songList = markSongs(room, [...songs.values()].slice(0, 8));
+  const albums = new Map();
+  for (const album of ext.albums) { const k = Engine.normKey(album.title + ' ' + album.artist); if (!albums.has(k)) albums.set(k, album); }
+  const top = artistList[0] && Engine.normKey(artistList[0].name) === q ? { kind: 'artist', ...artistList[0] }
+    : songList[0] ? { kind: 'song', ...songList[0] }
+    : artistList[0] ? { kind: 'artist', ...artistList[0] } : null;
+  return { top, artists: artistList, songs: songList, albums: [...albums.values()].slice(0, 8) };
+}
+
 // An AbortSignal that fires when the client disconnects before we answer (res 'close' without a finished response).
 function whenGone(res) {
   const c = new AbortController();
@@ -497,18 +637,8 @@ async function api(req, res, url) {
     if (process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') return sendJson(res, 503, { error: 'MusicBrainz lookups are disabled' });
     const artist = String(url.searchParams.get('artist') || '').trim().slice(0, 100);
     if (!artist) return sendJson(res, 400, { error: 'artist is required' });
-    const nameKey = Engine.normKey(artist);
-    const dbCache = USE_DB && dbReady && nameKey;
-    if (dbCache) {
-      try {
-        const hit = await store.getArtistGenres(nameKey);
-        if (hit !== undefined) return sendJson(res, 200, { genres: hit.map((x) => { const i = x.lastIndexOf('|'); return { genre: x.slice(0, i), count: Number(x.slice(i + 1)) || 0 }; }) });
-      } catch (e) { L.warn('db.read_failed', { what: 'artist_genres', message: String(e && e.message).slice(0, 100) }); }
-    }
     try {
-      const genres = await musicBrainz.lookupArtist(artist);
-      if (dbCache) store.putArtistGenres(nameKey, genres.map((g) => g.genre + '|' + g.count), genres.length ? 90 * 86400000 : 7 * 86400000).catch((e) => L.warn('db.write_failed', { what: 'artist_genres', message: String(e && e.message).slice(0, 100) }));
-      return sendJson(res, 200, { genres });
+      return sendJson(res, 200, { genres: await artistGenres(artist) });
     } catch (e) {
       L.warn('musicbrainz.artist_genres_failed', { message: String(e && e.message || e).slice(0, 100) });
       return sendJson(res, 503, { error: 'MusicBrainz artist genres are unavailable right now' });
@@ -579,6 +709,8 @@ async function api(req, res, url) {
         return ok ? sendJson(res, 200, { ok: true }) : sendJson(res, 400, { error: 'bad feedback' });
       }
       if (parts.length === 2 && action === 'stats' && m === 'GET') return sendJson(res, 200, await catalog.stats());
+      // GET /api/catalog/known: songs any host can play without a YouTube key, because rooms have already confirmed their video.
+      if (parts.length === 2 && action === 'known' && m === 'GET') { L.count('catalog.known'); return sendJson(res, 200, { songs: await knownSongs() }); }
       return sendJson(res, 404, { error: 'not found' });
     } catch (e) {
       if (e && e.status) throw e; // body too large, bad json: handled by the caller
@@ -603,6 +735,30 @@ async function api(req, res, url) {
       const mine = [...rooms.values()].filter((r) => r.ownerUserId === user.id).sort((a, b) => b.touchedAt - a.touchedAt)
         .map((r) => ({ code: r.code, name: r.name, createdAt: r.createdAt, touchedAt: r.touchedAt, people: r.active().length, expiresAt: r.touchedAt + OWNED_ROOM_TTL_MS }));
       return sendJson(res, 200, { rooms: mine });
+    }
+    // House playlists kept by this account: a library the host builds ahead of time and picks from for each night.
+    //   GET /api/me/playlists          names and sizes, newest first
+    //   POST /api/me/playlists         { name, songs } -> a new playlist
+    //   GET|PUT|DELETE /api/me/playlists/:id   one playlist with its songs; PUT replaces its name and songs
+    if (parts[1] === 'playlists') {
+      if (m !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request refused.' });
+      if (parts.length === 2 && m === 'GET') return sendJson(res, 200, { playlists: await store.listPlaylists(user.id) });
+      const id = parts[2];
+      if (parts.length === 3 && !/^pl_[A-Za-z0-9_-]{1,40}$/.test(id)) return sendJson(res, 404, { error: 'playlist not found' });
+      if (parts.length === 3 && m === 'GET') {
+        const pl = await store.getPlaylist(user.id, id);
+        return pl ? sendJson(res, 200, { playlist: pl }) : sendJson(res, 404, { error: 'playlist not found' });
+      }
+      if (parts.length === 3 && m === 'DELETE') return (await store.deletePlaylist(user.id, id)) ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'playlist not found' });
+      if ((parts.length === 2 && m === 'POST') || (parts.length === 3 && m === 'PUT')) {
+        const body = await readBody(req, PLAYLIST_BODY);
+        // An empty playlist is allowed here (a new one, before songs are added); the room needs at least one song to play it.
+        const songs = (cleanPlaylist({ songs: Array.isArray(body.songs) ? body.songs : [] }) || { songs: [] }).songs, name = cleanPlaylistName(body.name);
+        if (m === 'POST' && (await store.listPlaylists(user.id)).length >= MAX_PLAYLISTS) return sendJson(res, 400, { error: `You can keep up to ${MAX_PLAYLISTS} playlists. Delete one to make room.` });
+        const saved = await store.savePlaylist(user.id, { id: m === 'PUT' ? id : undefined, name, songs });
+        return saved ? sendJson(res, m === 'POST' ? 201 : 200, { playlist: saved }) : sendJson(res, 404, { error: 'playlist not found' });
+      }
+      return sendJson(res, 404, { error: 'not found' });
     }
     if (parts[1] === 'rooms' && parts[3] === 'reclaim' && parts.length === 4 && m === 'POST') {
       if (!sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request refused.' });
@@ -730,7 +886,7 @@ async function api(req, res, url) {
     return;
   }
 
-  const body = m === 'GET' ? {} : await readBody(req, parts[2] === 'host' && parts[3] === 'library' ? 6 * 1024 * 1024 : parts[2] === 'host' && parts[3] === 'extras' ? 256 * 1024 : undefined);
+  const body = m === 'GET' ? {} : await readBody(req, parts[2] === 'host' && parts[3] === 'library' ? 6 * 1024 * 1024 : parts[2] === 'host' && (parts[3] === 'extras' || parts[3] === 'house') ? PLAYLIST_BODY : undefined);
 
   // Keep (or let go of) this room under the signed-in account. Needs the host key and a session.
   if (parts[2] === 'host' && parts[3] === 'claim' && parts.length === 4 && (m === 'POST' || m === 'DELETE')) {
@@ -806,13 +962,28 @@ async function api(req, res, url) {
     // A MusicBrainz release-group id, or "dz:<number>" for a Deezer album.
     const fromDeezer = /^dz:\d{1,15}$/.test(id);
     if (!fromDeezer && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return sendJson(res, 400, { error: 'invalid album id' });
+    // ?all=1 is the whole tracklist, for browsing an album; without it, the first five, to fill a guest's picks.
+    const all = url.searchParams.get('all') === '1';
     try {
-      const songs = await (fromDeezer ? deezer : musicBrainz).albumTracks(id, { signal: whenGone(res) });
-      return sendJson(res, 200, { songs: songs.slice(0, 5) });
+      const songs = await (fromDeezer ? deezer.albumTracks(id, { signal: whenGone(res), limit: all ? 50 : 5 }) : musicBrainz.albumTracks(id, { signal: whenGone(res) }));
+      return sendJson(res, 200, { songs: markSongs(room, songs.slice(0, all ? 50 : 5)) });
     } catch (e) {
       if (res.destroyed || res.writableEnded) return;
       L.warn((fromDeezer ? 'deezer' : 'musicbrainz') + '.album_failed', { message: String(e && e.message || e).slice(0, 100) });
       return sendJson(res, 503, { error: 'Album tracks are unavailable right now' });
+    }
+  }
+  // GET /api/rooms/:code/search/artist/dz:<id>  -> an artist's most played songs, for browsing from a search result.
+  if (parts[2] === 'search' && parts[3] === 'artist' && parts.length === 5 && m === 'GET') {
+    const id = parts[4];
+    if (!/^dz:\d{1,15}$/.test(id)) return sendJson(res, 400, { error: 'invalid artist id' });
+    if (process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') return sendJson(res, 503, { error: 'Online search is turned off' });
+    try {
+      return sendJson(res, 200, { songs: markSongs(room, await deezer.artistTop(id, { signal: whenGone(res) })) });
+    } catch (e) {
+      if (res.destroyed || res.writableEnded) return;
+      L.warn('deezer.artist_failed', { message: String(e && e.message || e).slice(0, 100) });
+      return sendJson(res, 503, { error: "The artist's songs are unavailable right now" });
     }
   }
   if (parts[2] === 'search' && parts.length === 3 && m === 'GET') {
@@ -826,31 +997,20 @@ async function api(req, res, url) {
     const matchesBoth = (song) => (!title || Engine.normKey(song.title).includes(Engine.normKey(title))) &&
       (!artist || Engine.normKey(song.artist).includes(Engine.normKey(artist)));
     // Two-character searches can still find local catalogue entries, but are too broad to spend outside requests on.
-    if (Engine.normKey(query).length < 3) return sendJson(res, 200, { ...result, albums: [] });
+    if (Engine.normKey(query).length < 3) return sendJson(res, 200, rankSearch(room, query, result, null));
     if (combined) result.songs = result.songs.filter(matchesBoth);
     if (process.env.MUSICBRAINZ_SEARCH_DISABLED === '1') {
-      return sendJson(res, 200, { ...result, albums: [], lookupUnavailable: true });
+      return sendJson(res, 200, { ...rankSearch(room, query, result, null), lookupUnavailable: true });
     }
     try {
       // whenGone: a guest who kept typing has dropped this request, so its outside requests are cancelled before they are sent.
       const external = await searchExternal(query, combined ? artist : '', whenGone(res));
-      const artists = new Map(result.artists.map((item) => [Engine.normKey(item.name), item]));
-      for (const item of external.artists) if (!artists.has(Engine.normKey(item.name))) artists.set(Engine.normKey(item.name), item);
-      const songs = new Map(result.songs.map((song) => [Engine.songKey(song.title, song.artist), song]));
-      for (const song of external.songs) if ((!combined || matchesBoth(song)) && !songs.has(Engine.songKey(song.title, song.artist))) songs.set(Engine.songKey(song.title, song.artist), song);
-      const albums = new Map();
-      for (const album of external.albums) {
-        const key = Engine.normKey(album.title + ' ' + album.artist);
-        if (!albums.has(key)) albums.set(key, album);
-      }
-      return sendJson(res, 200, {
-        artists: [...artists.values()].slice(0, 8),
-        songs: [...songs.values()].slice(0, 8),
-        albums: [...albums.values()].slice(0, 8),
-      });
+      return sendJson(res, 200, rankSearch(room, combined ? title + ' ' + artist : query, result, {
+        ...external, songs: combined ? external.songs.filter(matchesBoth) : external.songs,
+      }));
     } catch (e) {
       if (res.destroyed || res.writableEnded) return; // the browser has gone; nobody to answer
-      return sendJson(res, 200, { ...result, albums: [], lookupUnavailable: true });
+      return sendJson(res, 200, { ...rankSearch(room, combined ? title + ' ' + artist : query, result, null), lookupUnavailable: true });
     }
   }
   if (parts[2] === 'request' && m === 'POST') {
@@ -903,9 +1063,20 @@ async function api(req, res, url) {
       }
       return sendJson(res, 200, { source, hours, recap: Recap.recap(rows, { since: hours ? Date.now() - hours * 3600000 : 0 }) });
     }
+    // GET host/youtube-titles?ids=a,b,c (up to 50): names for the videos of a YouTube playlist the host pasted. Host only, so the
+    // server is not an open proxy to YouTube.
+    if (act === 'youtube-titles' && m === 'GET' && parts.length === 4) {
+      const ids = [...new Set(String(url.searchParams.get('ids') || '').split(',').filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id)))].slice(0, 50);
+      if (!ids.length) return sendJson(res, 400, { error: 'ids are required' });
+      L.count('youtube.titles', ids.length);
+      return sendJson(res, 200, { videos: await videoTitles(ids) });
+    }
     if (act === 'advance' && m === 'POST') { room.advance(); }
     else if (act === 'opts' && m === 'POST') { room.setOpts(body); saveRooms(); }
-    else if (act === 'house' && m === 'POST') { room.setHouse(body); saveRooms(); }
+    // GET host/house: the house picks with the whole playlist (the host view carries only its name and size).
+    else if (act === 'house' && m === 'GET') return sendJson(res, 200, { house: room.house });
+    else if (act === 'house' && m === 'POST') { room.setHouse(body); saveRooms(); tagHousePlaylist(room); }
+    else if (act === 'known-only' && m === 'POST') { room.setKnownOnly(body.on === true); saveRooms(); }
     else if (act === 'requests' && m === 'POST') {
       if (body.remove && typeof body.id === 'string') {
         if (!room.removeRequest(body.id)) return sendJson(res, 404, { error: 'request not found' });

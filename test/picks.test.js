@@ -27,6 +27,7 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
       ? { artists: [{ name: 'TOOL', songs: 0, source: 'deezer' }], songs: [{ title: 'Schism', artist: 'TOOL', source: 'deezer' }], albums: [{ id: 'dz:302127', title: 'Lateralus', artist: 'TOOL' }] }
       : { artists: [], songs: [], albums: [] };
   };
+  deezer.artistTop = async (id) => (id === 'dz:7' ? [{ title: 'Sober', artist: 'TOOL', source: 'deezer' }, { title: 'So What', artist: 'Miles Davis', source: 'deezer' }] : []);
   deezer.albumTracks = async (id) => (id === 'dz:302127' ? [{ title: 'The Grudge', artist: 'TOOL' }, { title: 'Schism', artist: 'TOOL' }] : []);
   musicBrainz.search = async (q) => q.toLowerCase() === 'tool'
     ? {
@@ -74,7 +75,9 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   assert.ok(q.artists.length >= 1 && /davis/i.test(q.artists[0].name) && q.artists[0].songs >= 1);
   const t = (await req('GET', `/api/rooms/${mk.code}/search?q=${encodeURIComponent('so what')}`, null, gH(b))).json;
   assert.ok(t.songs.some((s) => /so what/i.test(s.title)) && t.songs.length <= 8 && t.artists.length <= 8);
-  ok("search finds artists and songs in the room's own music, by part of a name, up to 8 each");
+  assert.ok(t.songs.filter((s) => /so what/i.test(s.title)).every((s) => s.inRoom === true));
+  assert.ok(t.top && t.top.kind === 'song' && /so what/i.test(t.top.title), 'the exact title is the top result');
+  ok("search finds artists and songs in the room's own music, by part of a name, up to 8 each, marked as in the room");
   const viaDeezer = (await req('GET', `/api/rooms/${mk.code}/search?q=tool`)).json;
   assert.ok(viaDeezer.artists.some((x) => x.name === 'TOOL' && x.source === 'deezer'));
   assert.ok(viaDeezer.songs.some((x) => x.title === 'Schism' && x.source === 'deezer') && !viaDeezer.songs.some((x) => x.source === 'musicbrainz'));
@@ -82,7 +85,11 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   const dzAlbum = await req('GET', `/api/rooms/${mk.code}/search/album/dz:302127`);
   assert.strictEqual(dzAlbum.status, 200); assert.deepStrictEqual(dzAlbum.json.songs.map((s) => s.title), ['The Grudge', 'Schism']);
   assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/album/dz:abc`)).status, 400);
-  ok('search asks Deezer first: its artists, songs and albums, and a Deezer album returns its tracks');
+  assert.ok(viaDeezer.top && viaDeezer.top.kind === 'artist' && viaDeezer.top.name === 'TOOL', 'an artist named exactly what was typed is the top result');
+  const top = await req('GET', `/api/rooms/${mk.code}/search/artist/dz:7`);
+  assert.strictEqual(top.status, 200); assert.deepStrictEqual(top.json.songs.map((s) => [s.title, !!s.inRoom]), [['Sober', false], ['So What', true]]);
+  assert.strictEqual((await req('GET', `/api/rooms/${mk.code}/search/artist/7`)).status, 400);
+  ok('search asks Deezer first: its artists, songs and albums, a top result, and an artist or album opens its songs');
   deezerDown = true;
   const external = await req('GET', `/api/rooms/${mk.code}/search?q=tool`);
   assert.ok(external.json.artists.some((x) => x.name === 'Tool' && x.source === 'musicbrainz'));
@@ -94,7 +101,7 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   ok('when Deezer fails, search falls back to MusicBrainz artists, recordings and albums; album selections return tracklists');
   deezerDown = false;
   for (const bad of ['', ' ', 'a', '%%%', 'x'.repeat(500)]) { const r = await req('GET', `/api/rooms/${mk.code}/search?q=${encodeURIComponent(bad)}`, null, gH(b)); assert.strictEqual(r.status, 200); assert.ok(r.json.artists.length <= 8); }
-  assert.deepStrictEqual((await req('GET', `/api/rooms/${mk.code}/search?q=zzqxjv`, null, gH(b))).json, { artists: [], songs: [], albums: [] });
+  assert.deepStrictEqual((await req('GET', `/api/rooms/${mk.code}/search?q=zzqxjv`, null, gH(b))).json, { top: null, artists: [], songs: [], albums: [] });
   ok('empty, too short, junk and very long searches are harmless; no match gives empty lists');
 
   // ---- editing
@@ -133,6 +140,21 @@ const snap = (path, headers) => new Promise((resolve, reject) => {
   assert.ok(vs.now && vs.next.length >= 1); const lineup = [vs.now.track, ...vs.next].map((x) => x.artist);
   assert.ok(lineup.includes('Queen'), 'a classical fan who named Queen hears Queen soon: ' + lineup.join(' | ')); ok('a named artist shows up in the lineup even when it is outside the genres picked');
   const st = (await req('GET', '/status')).json; assert.ok(st.counters['picks.artists'] >= 6 && st.counters['picks.searches'] >= 4); assert.ok(!JSON.stringify(st).includes('Fleetwood')); ok('/status counts picks and searches without naming any');
+  // A house playlist whose songs arrive without genres: the server learns them from the artists in the background.
+  const asked = [];
+  musicBrainz.lookupArtist = async (name) => { asked.push(name); return /mystery band/i.test(name) ? [{ genre: 'metal', count: 9 }, { genre: 'rock', count: 3 }] : []; };
+  const pr = (await req('POST', '/api/rooms')).json, PH = { 'x-host-key': pr.hostKey };
+  const songsIn = [{ title: 'Unknown One', artist: 'Mystery Band' }, { title: 'Unknown Two', artist: 'mystery band' }, { title: 'Nobody Knows', artist: 'Ghost Act' }];
+  assert.strictEqual((await req('POST', `/api/rooms/${pr.code}/host/house`, { enabled: true, only: true, playlist: { name: 'Tagging', songs: songsIn } }, PH)).status, 200);
+  const { rooms } = require('../server.js');
+  for (let i = 0; i < 50 && !(rooms.get(pr.code).catalog.tracks.find((t) => t.title === 'Unknown One') || { genres: [] }).genres.length; i++) await new Promise((r) => setTimeout(r, 20));
+  const room = rooms.get(pr.code);
+  assert.deepStrictEqual(room.catalog.tracks.find((t) => t.title === 'Unknown One').genres, ['metal', 'rock']);
+  assert.deepStrictEqual(room.catalog.tracks.find((t) => t.title === 'Unknown Two').genres, ['metal', 'rock'], 'one lookup per artist, however it is spelled');
+  assert.deepStrictEqual(asked.sort(), ['Ghost Act', 'Mystery Band']);
+  assert.deepStrictEqual(room.untaggedPlaylistArtists(), [], 'an artist with no answer is not asked again');
+  ok('playlist songs without genres are tagged from their artists in the background, one lookup per artist');
+
   console.log('\n' + n + ' checks passed');
   process.exit(0);
 })().catch((e) => { console.error('\nFAILED:', e.stack || e.message); process.exit(1); });
