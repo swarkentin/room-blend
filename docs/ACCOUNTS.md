@@ -1,6 +1,6 @@
 # Host accounts (optional)
 
-Hosts can sign in to **keep** a room. Guests never sign in. With no account, everything works as before.
+Hosts can sign in to **keep** a room. Guests can sign in for one thing only: to **keep their character unlocks** across rooms and devices (see below). With no account, everything works as before.
 
 A signed-in host gets:
 
@@ -43,6 +43,16 @@ For Google, register `{NEON_AUTH_BASE_URL}/callback/google` as the redirect URI 
 
 Browser tests use a stand-in provider (`lib/auth-fake.js`), enabled only when both `AUTH_PROVIDER=fake` and `ALLOW_FAKE_AUTH=1` are set. Never set these in production.
 
+## What guests see
+
+Guests never need an account. In the dressing room on their phone (**Your character on the TV**), a short line says their unlocks stay in this room, with **Sign in to keep unlocks**. Signing in links them to their account:
+
+- **What carries over:** time in rooms, duels won, requests played, and the look they last chose. Nothing else: name, genres, artists and songs stay per room, and the TV never sees which account a guest uses.
+- **How it is saved:** the server adds what each guest earned since the last save to `user_wardrobes` every minute (`WARDROBE_SAVE_MS`), and when they leave or sign out. Totals only ever grow by what was earned, so two rooms (or phones) at once both count, and nothing is counted twice when a guest signs out and back in.
+- **Signed in before joining:** the room links them as they join.
+- **Signing out:** the room saves what they earned, then counts only this room's time again. Parts their room time does not cover come off.
+- Without a database (`DATABASE_URL`), saved unlocks are kept in memory and lost on restart, like the rest of the catalogue.
+
 ## Settings
 
 | Setting | Default | Meaning |
@@ -53,6 +63,7 @@ Browser tests use a stand-in provider (`lib/auth-fake.js`), enabled only when bo
 | `PUBLIC_URL` | request host | The address browsers use; sent upstream as the origin, and allowed for cookie-authenticated writes. |
 | `TRUST_PROXY` | off | Trust `X-Forwarded-*` headers. |
 | `OWNED_ROOM_DAYS` | 30 | Life of a kept room. |
+| `WARDROBE_SAVE_MS` | 60000 | How often signed-in guests' unlocks are saved to their account. |
 
 ## Safety notes
 

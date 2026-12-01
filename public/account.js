@@ -1,5 +1,6 @@
 // Optional host accounts: sign in, keep a room, "My rooms", take a room over on another device.
-// Guests never see any of this. It appears only when the server has accounts enabled (CONFIG.auth).
+// Guests see only one piece: an optional sign-in in their dressing room, to keep character unlocks across rooms and devices.
+// It all appears only when the server has accounts enabled (CONFIG.auth).
 // Mounts: #account-mount data-mode="landing"|"host" (a Sign in button / account chip in the page header, with a menu),
 //         #account-mount data-mode="locked" (an inline notice on the "this browser did not start room X" page),
 //         #keep-mount (the "Keep this room" toggle next to the room's own controls on the host page).
@@ -149,9 +150,9 @@
     if (HAS_EMAIL) box.append(emailForm(onDone));
     box.append(status); return box;
   }
-  function signInDialog(opener, title) {
+  function signInDialog(opener, title, whyText) {
     return dialog(opener, 'modal', title || 'Sign in', function (panel) {
-      var why1 = el('p', 'hint acct-why', 'Sign in to automatically keep the rooms you create for ' + DAYS + ' days and open them on any device. Guests never need an account.');
+      var why1 = el('p', 'hint acct-why', whyText || 'Sign in to automatically keep the rooms you create for ' + DAYS + ' days and open them on any device. Guests never need an account.');
       panel.append(why1, methods(title, closeDialog));
     });
   }
@@ -175,7 +176,6 @@
         li.append(t);
         if (r.code === here) li.append(el('span', 'acct-here', 'This room'));
         else { var open = el('button', 'btn small', 'Open'); open.type = 'button'; open.setAttribute('aria-label', 'Open room ' + r.code); open.addEventListener('click', function () { reclaim(r.code, status); }); li.append(open); }
-        var remote = el('button', 'btn small remote-link', 'Remote'); remote.type = 'button'; remote.setAttribute('aria-label', 'Remote control room ' + r.code); remote.addEventListener('click', function () { location.href = '/remote/' + r.code; }); li.append(remote);
         var remote = el('button', 'btn small remote-link', 'Remote'); remote.type = 'button'; remote.setAttribute('aria-label', 'Remote control room ' + r.code); remote.addEventListener('click', function () { location.href = '/remote/' + r.code; }); li.append(remote);
         list.append(li);
       });
@@ -242,8 +242,35 @@
     sec.append(status); box.append(sec);
   }
 
+  // ---- a guest's dressing room: sign in to keep character unlocks in every room, on any device ----
+  // The mount carries the guest's room code, id and key (data-code, data-gid, data-gkey) and whether the room already
+  // has them linked to an account (data-linked, kept current by dressing.js from the guest state).
+  var linking = {};
+  function drawWardrobe(box) {
+    if (!ready) return;
+    var code = box.getAttribute('data-code'), gid = box.getAttribute('data-gid'), gkey = box.getAttribute('data-gkey');
+    var linked = box.getAttribute('data-linked') === 'true', H = { 'x-guest-id': gid, 'x-guest-key': gkey };
+    var path = '/api/rooms/' + code + '/guests/' + gid + '/account';
+    var line = el('p', 'hint dr-acct-line'), status = el('span', 'hint acct-err'); status.setAttribute('role', 'status');
+    if (!me) {
+      line.textContent = 'Your unlocks stay in this room. Sign in to keep them in every room, on any device.';
+      var b = el('button', 'btn small', 'Sign in to keep unlocks'); b.type = 'button';
+      b.addEventListener('click', function () { signInDialog(b, 'Keep your unlocks', 'Sign in and the outfit pieces you earn follow you to every Room Blend room, on any phone. Your name and music picks stay per room.'); });
+      box.append(line, b, status); return;
+    }
+    if (!linked && !linking[gid]) {
+      // Signed in but not linked yet (just signed in, or joined before signing in): link now, once.
+      linking[gid] = true;
+      call('POST', path, {}, H).then(function (r) { linking[gid] = false; if (!r.ok) { status.textContent = why(r, 'Could not load your saved unlocks.'); } });
+    }
+    line.textContent = linked ? 'Unlocks saved to your account (' + firstName(me) + '). They follow you to any room.' : 'Loading your saved unlocks…';
+    var out = el('button', 'btn small acct-link', 'Sign out'); out.type = 'button';
+    out.addEventListener('click', async function () { await call('DELETE', path, null, H); await call('POST', '/api/auth/sign-out', {}); await refresh(); });
+    box.append(line, out, status);
+  }
+
   function scan() {
-    [['account-mount', null], ['keep-mount', drawKeep]].forEach(function (k) {
+    [['account-mount', null], ['keep-mount', drawKeep], ['wardrobe-mount', drawWardrobe]].forEach(function (k) {
       var m = document.getElementById(k[0]);
       if (!m || m.getAttribute('data-ready')) return;
       m.setAttribute('data-ready', '1');
@@ -254,5 +281,5 @@
   }
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
   scan(); refresh();
-  window.RoomBlendAccount = { refresh: refresh };
+  window.RoomBlendAccount = { refresh: refresh, redraw: draw };
 })();

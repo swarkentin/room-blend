@@ -1,6 +1,6 @@
 'use strict';
 // Host accounts in the browser, against a stand-in auth provider (lib/auth-fake.js, enabled only by ALLOW_FAKE_AUTH=1):
-// sign up, keep a room, find it under "My rooms" on another device, take it over, sign in with Google, and guests never see any of it.
+// sign up, keep a room, find it under "My rooms" on another device, take it over, sign in with Google, and guests never see the host account controls (their only account option is keeping outfit unlocks; see e2e-wardrobe-account).
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
