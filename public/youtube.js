@@ -1,6 +1,9 @@
 // YouTube source: plays each queued song in YouTube's official embedded player, in the host's browser.
-// No Premium account is needed. The host brings a free Google API key, used only to look each song up
-// (YouTube Data API search). The key stays in this browser. The Room Blend server never sees it.
+// No Premium account is needed. A free Google API key is optional: it is used only to look songs up (YouTube Data API search)
+// and stays in this browser; the Room Blend server never sees it.
+// Without a key the player still plays any video by its id, so the room plays only songs whose video is already known: those
+// other rooms have confirmed in the shared catalogue (GET /api/catalog/known), and songs from a YouTube playlist the host pastes
+// (importPlaylist: the player lists the playlist's videos, and the server names them through YouTube's oEmbed, with no key).
 //
 // Songs come from YouTube playlists, one per genre in the room (see poolQuery). Search requests have a separate
 // daily limit (typically 100 calls per project); playlist-item and video-detail requests use the much larger quota.
@@ -245,7 +248,11 @@
   });
 
   // Serialize API requests so a rate limit pauses all callers instead of causing a retry storm.
+  function noKeyError() {
+    return Object.assign(new Error('YouTube search needs a free Google key, so this song was skipped. Without one, the room plays songs with a known video.'), { skipTrack: true, noKey: true });
+  }
   function yapi(path, params, isCurrent, searchPurpose) {
+    if (!apiKey()) return Promise.reject(noKeyError());
     var qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
     var rateLimitAttempts = 0, maxRateLimitRetries = 1;
     var request = apiQueue.then(async function () {
@@ -632,6 +639,79 @@
     try { return await enrichmentPromise; } finally { enrichmentPromise = null; }
   }
 
+  // ---------- without a key ----------
+  // Songs other rooms have confirmed (title, artist, video id, genres), fetched at most every ten minutes.
+  var known = null, knownAt = 0;
+  async function knownSongs() {
+    if (known && Date.now() - knownAt < 10 * 60000) return known;
+    known = known || []; knownAt = Date.now();
+    var h = window.RoomBlendHost;
+    if (!C.catalog || !h) return known;
+    try {
+      var r = await fetch('/api/catalog/known', { headers: { 'x-room-code': h.code, 'x-host-key': h.headers['x-host-key'] } });
+      if (r.ok) known = ((await r.json()).songs || []).filter(function (x) { return x && /^[A-Za-z0-9_-]{11}$/.test(x.id); });
+    } catch (e) { /* keep what we had */ }
+    return known;
+  }
+  // Tell the room to choose only songs with a known video (no key), or from everything (key added, or YouTube stopped).
+  function setKnownOnly(on) {
+    var h = window.RoomBlendHost;
+    if (!h) return Promise.resolve();
+    return fetch('/api/rooms/' + h.code + '/host/known-only', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, h.headers), body: JSON.stringify({ on: !!on }) }).catch(function () {});
+  }
+  function knownTrack(x, genres) { return { title: x.title, artist: x.artist, id: x.id, genres: genres, artwork: artworkFor(x.id) }; }
+
+  // A YouTube playlist link (or its id) -> the playlist id, or ''.
+  function playlistIdOf(text) {
+    var t = String(text || '').trim(), m = /[?&]list=([A-Za-z0-9_-]{10,64})/.exec(t);
+    if (m) return m[1];
+    return /^(PL|OL|UU|FL|LL|RD)[A-Za-z0-9_-]{8,62}$/.test(t) ? t : '';
+  }
+  // The video ids of a public YouTube playlist, from a hidden player (the player's own playlist support needs no key).
+  async function playlistVideoIds(listId) {
+    await loadApi();
+    var holder = el('div', { 'aria-hidden': 'true' });
+    holder.setAttribute('style', 'position:fixed;left:-10000px;top:0;width:200px;height:200px;overflow:hidden');
+    var inner = el('div'); holder.appendChild(inner); document.body.appendChild(holder);
+    try {
+      return await new Promise(function (resolve, reject) {
+        var t = setTimeout(function () { reject(new Error('YouTube did not open that playlist. Check that it is public or unlisted.')); }, 20000), p;
+        function read() {
+          var ids = []; try { ids = p.getPlaylist() || []; } catch (e) { ids = []; }
+          if (ids.length) { clearTimeout(t); resolve(ids.filter(function (id) { return /^[A-Za-z0-9_-]{11}$/.test(id); })); }
+        }
+        p = new window.YT.Player(inner, {
+          width: 200, height: 200, playerVars: { listType: 'playlist', list: listId, autoplay: 0, origin: location.origin },
+          events: {
+            onReady: function () { read(); setTimeout(read, 1500); setTimeout(read, 4000); },
+            onStateChange: read,
+            onError: function () { clearTimeout(t); reject(new Error('YouTube did not open that playlist. Check that it is public or unlisted.')); },
+          },
+        });
+      });
+    } finally { holder.remove(); }
+  }
+  // A pasted YouTube playlist as songs: [{title, artist, yt, artwork}], in playlist order. Videos that are unavailable,
+  // not embeddable or not clearly a song ("Artist - Title", or a "- Topic" channel) are left out and counted.
+  async function importPlaylist(link, onProgress) {
+    var listId = playlistIdOf(link);
+    if (!listId) throw new Error('That does not look like a YouTube playlist link. It should contain "list=".');
+    var h = window.RoomBlendHost;
+    if (!h) throw new Error('Open your room first.');
+    if (onProgress) onProgress('Opening the playlist…');
+    var ids = (await playlistVideoIds(listId)).slice(0, 500), songs = [], skipped = 0;
+    for (var i = 0; i < ids.length; i += 50) {
+      if (onProgress) onProgress('Reading songs ' + (i + 1) + '–' + Math.min(ids.length, i + 50) + ' of ' + ids.length + '…');
+      var r = await fetch('/api/rooms/' + h.code + '/host/youtube-titles?ids=' + ids.slice(i, i + 50).join(','), { headers: h.headers });
+      var videos = r.ok ? ((await r.json()).videos || {}) : {};
+      ids.slice(i, i + 50).forEach(function (id) {
+        var v = videos[id], t = v && !window.Match.isBad(v.title) ? parseVideo({ title: v.title, channel: v.channel }) : null;
+        if (t) songs.push({ title: t.title, artist: t.artist, yt: id, artwork: artworkFor(id) }); else skipped++;
+      });
+    }
+    return { songs: songs, skipped: skipped, total: ids.length };
+  }
+
   function seconds(iso) { var m = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(iso || ''); return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0; }
   // "Artist - Song (Official Video)" on a channel, or "Song" on the artist's "Artist - Topic" channel.
   function parseVideo(v) {
@@ -823,25 +903,38 @@
       rctx = ctx;
       if (dock) dock.hidden = !on;
       var box = el('div'), k = apiKey(), quotaNote = quotaPaused() ? quotaError().message : '';
-      if (!k) {
-        box.appendChild(state('dot-off', 'Needs a free Google API key.', 'No YouTube account or Premium is needed. The key is only used to look songs up, and it stays in this browser.'));
+      // The key-entry steps, shown first when there is no key and offered again (folded) while playing without one.
+      function keyForm(folded) {
         var input = el('input', { type: 'text', id: 'yt-key', placeholder: 'API key (starts with AIza)', autocomplete: 'off', spellcheck: 'false' });
         var msg = el('p', { class: 'hint', id: 'yt-msg', role: 'status' });
-        box.appendChild(el('ol', { class: 'steps' }, [
-          el('li', { text: 'Open console.cloud.google.com and create a project (free, no card needed for this).' }),
-          el('li', { text: 'Go to APIs & Services, then Library. Search for "YouTube Data API v3" and press Enable.' }),
-          el('li', { text: 'Go to Credentials, then Create credentials, then API key. Copy it.' }),
-          el('li', { text: 'Under the key\'s restrictions, restrict it to the YouTube Data API v3 only. Do not restrict it to websites: Room Blend sends no referrer, so a website restriction would block it.' }),
-          el('li', { text: 'Paste the key here.' }),
+        var inner = el('div', null, [
+          el('ol', { class: 'steps' }, [
+            el('li', { text: 'Open console.cloud.google.com and create a project (free, no card needed for this).' }),
+            el('li', { text: 'Go to APIs & Services, then Library. Search for "YouTube Data API v3" and press Enable.' }),
+            el('li', { text: 'Go to Credentials, then Create credentials, then API key. Copy it.' }),
+            el('li', { text: 'Under the key\'s restrictions, restrict it to the YouTube Data API v3 only. Do not restrict it to websites: Room Blend sends no referrer, so a website restriction would block it.' }),
+            el('li', { text: 'Paste the key here.' }),
+          ]),
+          el('div', { class: 'row' }, [input, el('button', { class: 'btn', type: 'button', id: 'yt-save', text: 'Save key', onclick: function () {
+            var v = input.value.trim();
+            if (!keyLooksRight(v)) { msg.textContent = 'That does not look like an API key. It is 39 letters and numbers.'; return; }
+            if (v !== apiKey()) clearQuotaFuse();
+            lsSet(KEY, v);
+            if (on) setKnownOnly(false); // search works now: the room may choose from everything again
+            ctx.rerender();
+          } })]),
+          msg,
+          el('p', { class: 'hint', text: 'YouTube Search has a separate daily limit (typically 100 requests). Room Blend conservatively allows 90 per key per Pacific day, reserving 25 for playback lookups and using at most 65 for discovery. Playlist reads and video details use a much larger quota. Successful discoveries stay in this browser for 30 days; empty searches are retried after 12 hours. ' + cacheWarning }),
+        ]);
+        return folded ? el('details', { class: 'yt-key-more' }, [el('summary', { text: 'Add a free Google key to search any song' }), inner]) : inner;
+      }
+      if (!k && !on) {
+        box.appendChild(state('dot-ok', 'Ready, no setup needed.', 'Without a key, YouTube plays songs whose video is already known: ones other rooms have found, and any YouTube playlist you paste under House playlist. Add a free Google key to search for any song.'));
+        box.appendChild(el('div', { class: 'row' }, [
+          el('button', { class: 'btn primary', type: 'button', id: 'yt-start', text: busy ? 'Starting…' : 'Start the music', disabled: busy ? 'disabled' : false, onclick: function () { yt.start(ctx); } }),
         ]));
-        box.appendChild(el('div', { class: 'row' }, [input, el('button', { class: 'btn primary', type: 'button', id: 'yt-save', text: 'Save key', onclick: function () {
-          var v = input.value.trim();
-          if (!keyLooksRight(v)) { msg.textContent = 'That does not look like an API key. It is 39 letters and numbers.'; return; }
-          if (v !== apiKey()) clearQuotaFuse();
-          lsSet(KEY, v); ctx.rerender();
-        } })]));
-        box.appendChild(msg);
-        box.appendChild(el('p', { class: 'hint', text: 'YouTube Search has a separate daily limit (typically 100 requests). Room Blend conservatively allows 90 per key per Pacific day, reserving 25 for playback lookups and using at most 65 for discovery. Playlist reads and video details use a much larger quota. Successful discoveries stay in this browser for 30 days; empty searches are retried after 12 hours. ' + cacheWarning }));
+        if (note) box.appendChild(el('p', { class: 'hint', role: 'status', text: note }));
+        box.appendChild(keyForm(true));
       } else if (!on) {
         box.appendChild(state('dot-ok', 'Key saved.', note || quotaNote || cacheWarning || ('Start the music to play through this browser. ' + searchBudgetStatus())));
         box.appendChild(el('div', { class: 'row' }, [
@@ -849,8 +942,9 @@
           el('button', { class: 'btn small', type: 'button', id: 'yt-forget', text: 'Remove key', onclick: function () { clearQuotaFuse(); lsDel(KEY); ctx.rerender(); } }),
         ]));
       } else {
-        box.appendChild(state('dot-ok', 'Playing through YouTube.', note || quotaNote || cacheWarning || 'Keep this tab open and the player visible. Free YouTube may play an ad between songs.'));
-        box.appendChild(el('div', { class: 'row' }, [el('button', { class: 'btn small', type: 'button', id: 'yt-forget', text: 'Remove key', onclick: function () { yt.stop(); on = false; clearQuotaFuse(); lsDel(KEY); ctx.rerender(); } })]));
+        box.appendChild(state('dot-ok', k ? 'Playing through YouTube.' : 'Playing through YouTube, without a key.', note || quotaNote || cacheWarning || (k ? 'Keep this tab open and the player visible. Free YouTube may play an ad between songs.' : 'Only songs with a known video play: ones other rooms have found, and YouTube playlists you paste under House playlist. Keep this tab open and the player visible.')));
+        if (k) box.appendChild(el('div', { class: 'row' }, [el('button', { class: 'btn small', type: 'button', id: 'yt-forget', text: 'Remove key', onclick: function () { yt.stop(); on = false; clearQuotaFuse(); lsDel(KEY); ctx.rerender(); } })]));
+        else box.appendChild(keyForm(true));
         var catalogue = el('p', { class: 'hint', id: 'yt-catalogue-status', text: 'Loading catalogue quality and coverage…' });
         var requestId = ++catalogueRequestId;
         box.appendChild(catalogue);
@@ -878,7 +972,9 @@
             events: { onReady: function () { clearTimeout(t); resolve(); }, onStateChange: stateChange, onError: playerError },
           });
         });
-        on = true; busy = false; ctx.rerender(); ctx.changed();
+        on = true; busy = false;
+        await setKnownOnly(!apiKey()); // no key: the room chooses only songs whose video is known
+        ctx.rerender(); ctx.changed();
       } catch (e) { busy = false; note = e.message; if (dock) dock.hidden = true; ctx.rerender(); }
     },
     pool: true, // the room's songs come from YouTube playlists for each genre; the built-in list is only a fallback
@@ -888,6 +984,7 @@
     enrichCatalogue: enrichCatalogue, // internal migration hook; normal users never need to invoke this
     cacheInfo: async function () { var db = await openCacheDb(); if (!db) return { mode: 'memory', warning: cacheWarning }; return new Promise(function (resolve) { var tx = db.transaction(DB_STORE, 'readonly'), req = tx.objectStore(DB_STORE).getAll(); req.onsuccess = function () { var rows = req.result.filter(function (x) { return x.expiresAt > Date.now(); }), pools = rows.filter(function (x) { return x.kind === 'pool'; }), feedback = rows.filter(function (x) { return x.kind === 'quality'; }); resolve({ mode: 'indexeddb', pools: pools.length, poolTracks: pools.reduce(function (n, x) { return n + (Array.isArray(x.value) ? x.value.length : 0); }, 0), searches: rows.filter(function (x) { return x.kind === 'search'; }).length, ratedVideos: feedback.length, playbackSuccesses: feedback.reduce(function (n, x) { return n + (x.value.successes || 0); }, 0), playbackFailures: feedback.reduce(function (n, x) { return n + (x.value.failures || 0); }, 0), warning: cacheWarning }); }; req.onerror = function () { resolve({ mode: 'indexeddb', warning: cacheWarning }); }; }); },
     extras: async function (genre, partners) {
+      if (!apiKey()) return qualityOrder((await knownSongs()).filter(function (x) { return (x.genres || []).indexOf(genre) >= 0; }).map(function (x) { return knownTrack(x, [genre]); }));
       var out = [], seen = {};
       try {
         var qs = window.Pools.queries(genre, 4, partners);
@@ -902,6 +999,7 @@
     // Era-qualified searches keep decade picks meaningful after the room expands them into genres.
     // Each query is cached like every other playlist, and tags only the genre it actually searched.
     eraTracks: async function (era, genre) {
+      if (!apiKey()) return []; // decades need a search; known songs already arrive through their genres
       try {
         var decade = { '50s': '1950s', '60s': '1960s', '70s': '1970s', '80s': '1980s', '90s': '1990s', '00s': '2000s' }[era] || era;
         var got = await poolQuery({ q: decade + ' ' + genre + ' hits', tags: [genre] });
@@ -910,6 +1008,7 @@
     },
     // A named artist: one playlist search ("<artist> greatest hits"); the room keeps only that artist's songs.
     artistTracks: async function (name, genre) {
+      if (!apiKey()) return qualityOrder((await knownSongs()).filter(function (x) { return nameFit(name, x.artist) >= 0.99; }).map(function (x) { return knownTrack(x, (x.genres || []).slice(0, 3)); }));
       try {
         var handle = handleOf(name);
         if (handle) return qualityOrder((await handleSongs(name, handle)).map(function (t) { return { title: t.title, artist: t.artist, id: t.id, quality: t.quality, genres: t.genres && t.genres.length ? t.genres : [], artwork: artworkFor(t.id) }; }));
@@ -921,12 +1020,14 @@
         return qualityOrder(got.map(function (t) { return { title: t.title, artist: t.artist, id: t.id, quality: t.quality, genres: own.length ? own : t.genres && t.genres.length ? t.genres : [], artwork: artworkFor(t.id) }; }));
       } catch (e) { note = e.message; if (rctx) rctx.status(e.message); return []; }
     },
+    importPlaylist: importPlaylist, // a pasted YouTube playlist -> songs with their videos (no key; used by House playlist)
     ready: function () { return on; },
     lastError: function () { return note; },
     play: async function (track) {
       var attempt = ++playbackAttempt, isCurrent = function () { return attempt === playbackAttempt && on; };
       var ids;
       if (track.nid) ids = [track.nid]; // found by genre: already a known, embeddable video
+      else if (track.yt) ids = [track.yt]; // from a pasted YouTube playlist: its own video, no search needed
       else { try { ids = await search(track, isCurrent); } catch (e) { if (!e.cancelled) note = e.message; return e.quotaExceeded || e.skipTrack ? null : false; } }
       if (!isCurrent()) return false;
       if (!ids.length) { note = '"' + track.title + '" was not found on YouTube, so it was skipped.'; return null; }

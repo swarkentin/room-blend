@@ -1074,3 +1074,7 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .pl-songs li { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .pl-songs .sr-row .btn { flex: 0 0 auto; }
 .pl-summary { margin-top: 12px; font-weight: 600; }
+.playlists .pl-yt { margin: 6px 0 10px; }
+.playlists .pl-yt .row { display: flex; gap: 8px; }
+.playlists .pl-yt input { flex: 1; min-width: 0; }
+.yt-key-more { margin-top: 10px; }

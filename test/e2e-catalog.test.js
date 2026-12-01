@@ -61,6 +61,7 @@ async function startHost(browser, errors, toApp) {
   await page.route(/^https:\/\//, (r) => r.abort());
   await page.goto(APP); await page.click('#start-room'); await page.waitForURL(/\/host\/[A-Z0-9]{5}$/);
   await chooseSource(page, 'youtube');
+  await page.click('details.yt-key-more > summary'); // the key form is folded: YouTube can start without one
   await page.fill('#yt-key', GOOD); await page.click('#yt-save');
   await page.waitForSelector('#yt-start');
   return page;

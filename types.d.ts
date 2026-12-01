@@ -13,6 +13,8 @@ interface Track {
   artwork?: string;
   /** Set on songs that came from the host's house playlist. */
   house?: boolean;
+  /** A YouTube video id for this song (from a pasted YouTube playlist): the YouTube source plays it without a search. */
+  yt?: string;
   /** Short list of genre tags the song is tagged with by the host's library or the service. */
   src?: string;
 }

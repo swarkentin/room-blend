@@ -3,6 +3,7 @@
 // rooms and their encrypted checkpoints survive a restart, and hosts share one YouTube catalogue.
 process.env.DATABASE_URL = 'memory://db-server-test';
 process.env.SESSION_SECRET = 'test-secret-for-db-server-0123456789abcdef';
+process.env.YOUTUBE_OEMBED_URL = 'http://127.0.0.1:4931/oembed'; // a fake YouTube oEmbed, started below
 const http = require('http');
 const assert = require('assert');
 const App = require('../server.js');
@@ -131,6 +132,14 @@ function req(method, p, body, headers = {}) {
   assert.deepStrictEqual((await req('POST', '/api/catalog/get', { searches: [KEY] }, auth)).json.searches[KEY], [good], 'one dissenting room does not unseat a video two rooms confirmed');
   ok('catalogue: one host cannot steer results');
 
+  // Hosts without a YouTube key: the songs the catalogue can already play, named and with their confirmed video.
+  assert.strictEqual((await req('GET', '/api/catalog/known')).status, 403, 'hosts only');
+  await store.putArtistGenres('stevie ray vaughan', ['blues|12', 'rock|4'], 86400000);
+  const known = (await req('GET', '/api/catalog/known', undefined, asB)).json.songs;
+  assert.deepStrictEqual(known.find((x) => x.id === good), { title: 'Pride And Joy', artist: 'Stevie Ray Vaughan', id: good, genres: ['blues', 'rock'] }, 'named from the lookup when no room logged it, with its artist\'s genres');
+  assert.ok(!known.some((x) => x.id === other), 'a video one room vouches for is not offered');
+  ok('catalogue: hosts without a key get the songs other rooms have confirmed, with their videos');
+
   assert.strictEqual((await fb(auth, { id: 'no good', ok: true })).status, 400);
   assert.strictEqual((await fb(auth, { id: good, ok: 'yes' })).status, 400);
   assert.strictEqual((await fb(auth, { ok: true })).status, 400);
@@ -141,6 +150,23 @@ function req(method, p, body, headers = {}) {
   const huge = await req('POST', '/api/catalog/feedback', { id: good, ok: true, key: 'x'.repeat(100000) }, auth).catch((e) => ({ status: e.code }));
   assert.ok(huge.status === 413 || huge.status === 'ECONNRESET' || huge.status === 200, 'a huge body is refused or its key is cut to a safe length');
   ok('catalogue: bad input refused, playlists and song lists are not shared, stats');
+
+  // ---------- names for a pasted YouTube playlist (oEmbed, no key) ----------
+  const fake = http.createServer((q, r) => {
+    const id = new URL('http://x' + q.url).searchParams.get('url').split('v=')[1];
+    if (id === 'privateVid1') { r.writeHead(401); return r.end('Unauthorized'); }
+    if (id === 'flakyVideo1') { r.writeHead(503); return r.end(); }
+    r.writeHead(200, { 'Content-Type': 'application/json' });
+    r.end(JSON.stringify({ title: 'Radiohead - Creep (Official Video)', author_name: 'Radiohead', type: 'video' }));
+  });
+  await new Promise((res) => fake.listen(4931, '127.0.0.1', res));
+  const titles = await req('GET', `/api/rooms/${code}/host/youtube-titles?ids=XFkzRNyygfk,privateVid1,flakyVideo1,bad,XFkzRNyygfk`, undefined, { 'x-host-key': hostKey });
+  assert.strictEqual(titles.status, 200);
+  assert.deepStrictEqual(titles.json.videos, { XFkzRNyygfk: { title: 'Radiohead - Creep (Official Video)', channel: 'Radiohead' }, privateVid1: null, flakyVideo1: null });
+  assert.strictEqual((await req('GET', `/api/rooms/${code}/host/youtube-titles?ids=XFkzRNyygfk`)).status, 401, 'host only: not an open proxy');
+  assert.strictEqual((await req('GET', `/api/rooms/${code}/host/youtube-titles?ids=nope`, undefined, { 'x-host-key': hostKey })).status, 400);
+  fake.close();
+  ok('a pasted YouTube playlist is named through oEmbed: unavailable videos come back empty, and only the host may ask');
 
   // ---------- artist genres are looked up once, for everyone ----------
   let lookups = 0;

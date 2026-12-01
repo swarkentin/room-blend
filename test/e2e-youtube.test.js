@@ -132,7 +132,9 @@ const yt = http.createServer((req, res) => {
 
     assert.strictEqual((await host.$$('.src')).length, 5); ok('YouTube is offered alongside the other sources');
     await chooseSource(host, 'youtube');
-    assert.ok(/free Google API key/.test(await host.textContent('#sp'))); ok('without a key it explains how to get a free one');
+    assert.ok(/no setup needed/.test(await host.textContent('#sp')) && await host.isVisible('#yt-start'), 'it can start right away');
+    await host.click('details.yt-key-more > summary');
+    assert.ok(/Add a free Google key/.test(await host.textContent('#sp'))); ok('without a key it can start at once, and explains how to add a free key for search');
     assert.ok(/not.*restrict it to websites/i.test(await host.textContent('#sp')) || /Do not restrict it to websites/.test(await host.textContent('#sp'))); ok('it warns against a website restriction, since Room Blend sends no referrer');
     await host.fill('#yt-key', 'short'); await host.click('#yt-save');
     assert.ok(/does not look like an API key/.test(await host.textContent('#yt-msg'))); ok('an obviously wrong key is refused');
@@ -463,7 +465,7 @@ const yt = http.createServer((req, res) => {
     assert.strictEqual(await host.isVisible('#yt-dock'), false); ok('choosing another source hides the player');
     await chooseSource(host, 'youtube');
     await host.click('#yt-forget');
-    await host.waitForSelector('#yt-key');
+    await host.waitForSelector('#yt-key', { state: 'attached' }); // back to the no-key screen, the key form folded away
     assert.strictEqual(await host.evaluate(() => localStorage.getItem('rb-yt-key')), null); ok('Remove key forgets the key');
 
     // the server never receives the key

@@ -31,7 +31,10 @@ const inList = new Set(playlist.songs.map(key));
   assert.strictEqual(big.house.playlist.songs.length, 500);
   const none = mk(); none.setHouse({ enabled: true, playlist: { songs: [] }, only: true });
   assert.strictEqual(none.house.playlist, null); assert.strictEqual(none.house.only, false, '"only" needs a playlist');
-  ok('a playlist keeps clean titles, Deezer ids, covers, lengths and room genres; duplicates and junk are dropped; 500 songs at most');
+  const y = mk(); y.setHouse({ enabled: true, only: true, playlist: { songs: [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'Bad', artist: 'Id', yt: 'not-an-id' }] } });
+  assert.deepStrictEqual(y.house.playlist.songs, [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'Bad', artist: 'Id' }]);
+  assert.strictEqual(y.catalog.tracks.find((t) => t.title === 'Creep').yt, 'XFkzRNyygfk', 'the room keeps the video id, so YouTube can play it without a search');
+  ok('a playlist keeps clean titles, Deezer and YouTube ids, covers, lengths and room genres; duplicates and junk are dropped; 500 songs at most');
 }
 
 // ---- nobody here: the playlist plays
@@ -144,6 +147,27 @@ const inList = new Set(playlist.songs.map(key));
   for (let i = 1; i < heard.length; i++) assert.notStrictEqual(heard[i], heard[i - 1], 'never the same song twice in a row');
   ok('a playlist room cycles instead of going quiet, even with only two artists');
 
+}
+
+// ---- YouTube without a key: only songs whose video is known ----
+{
+  const r = mk();
+  r.setHouse({ enabled: true, genres: ['jazz'] });
+  assert.ok(r.catalog.tracks.length > 1000);
+  r.addExtras('jazz', [{ title: 'Known Tune', artist: 'Someone', id: 'abcDEF12345', genres: ['jazz'] }], { pool: true, source: 'youtube' });
+  r.setKnownOnly(true);
+  assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title), ['Known Tune'], 'only the song with a video');
+  assert.ok(r.hostView().knownOnly && r.hostView().songCount === 1);
+  r.setHouse({ playlist: { songs: [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'No Video', artist: 'Anyone' }] } });
+  assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title).sort(), ['Creep', 'Known Tune'], 'a pasted playlist song with its video plays; one without does not');
+  assert.strictEqual(r.trackView(r.catalog.tracks.find((t) => t.title === 'Creep')).yt, 'XFkzRNyygfk', "the host's player is told the video");
+  r.advance(); // the song already playing when the switch flipped is left to finish (or be skipped by the player)
+  const heard = []; for (let i = 0; i < 8; i++) { assert.ok(r.nowItem, 'keeps playing: ' + i); heard.push(r.nowItem.track.title); r.advance(); }
+  assert.deepStrictEqual([...new Set(heard)].sort(), ['Creep', 'Known Tune'], 'two known songs cycle rather than going quiet');
+  const t = mk(); assert.strictEqual(t.restoreSnapshot(JSON.parse(JSON.stringify(r.snapshot()))), true); assert.strictEqual(t.knownOnly, true);
+  r.clearExtras();
+  assert.strictEqual(r.knownOnly, false, 'switching music source turns it off');
+  ok('YouTube without a key: the room chooses only songs with a known video, cycles them, and keeps the setting');
 }
 
 console.log(n + ' playlist checks passed');
