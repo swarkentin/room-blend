@@ -1,9 +1,9 @@
-// House playlists: the host builds a playlist ahead of time (search, 30-second previews, reorder), and the room plays it with the
-// guests' tastes deciding the order. Signed-in hosts keep a library of playlists in their account; without an account the playlist
-// is kept with this room only. Mounts under house picks on the host page; the room view arrives through RoomBlendPlaylists.update(st).
+// The playlist editor inside the House music card (public/house.js): search, 30-second previews, a pasted YouTube playlist,
+// reorder, name. Signed-in hosts keep a library of playlists in their account; without an account the playlist is kept with the
+// room only. The card decides how the room uses it and saves it: RoomBlendPlaylistEditor.create() -> { el, get, load, saveLibrary }.
 (function () {
   'use strict';
-  var C = window.CONFIG || {}, state = null, ui = null;
+  var C = window.CONFIG || {};
   var MAX = 500;
   function key(s) { return (s.title + '|' + s.artist).toLowerCase().replace(/[^a-z0-9|]+/g, ' ').trim(); }
 
@@ -32,18 +32,13 @@
     return hrs ? hrs + ' h ' + min + ' min' : min + ' min';
   }
 
-  function build(box) {
+  /** @param {() => void} onChange called whenever the host changes the playlist */
+  function create(onChange) {
     var H = window.RoomBlendHost, UI = window.RoomBlendUI, RS = window.RBSearch;
     if (!H || !UI || !UI.liveSearch || !RS) return null;
     var h = UI.h, http = UI.http, code = H.code;
-    var u = { songs: [], name: 'House playlist', libId: null, signedIn: false, dirty: false, shownSig: '' };
-
-    var det = h('details', { class: 'panel secondary playlists', id: 'playlists' });
-    var badge = h('span', { class: 'house-badge' });
-    det.appendChild(h('summary', null, ['House playlist', badge]));
-    var body = h('div', { class: 'house-body' });
-    det.appendChild(body);
-    body.appendChild(h('p', { class: 'hint', text: 'Build a playlist ahead of time. The room plays it, and the genres and songs your guests pick decide what comes up next.' }));
+    var u = { songs: [], name: 'House playlist', libId: null, signedIn: false, dirty: false };
+    var body = h('div', { class: 'pl-editor playlists', id: 'playlists' });
 
     // Which playlist: the account library when signed in, otherwise this room's own.
     var libRow = h('div', { class: 'row pl-lib', hidden: 'hidden' });
@@ -90,21 +85,10 @@
     var list = h('ol', { class: 'pl-songs', id: 'pl-songs' });
     body.append(summary, list);
 
-    // How the room uses it.
-    var useOn = h('input', { type: 'checkbox', id: 'pl-use' });
-    var onlyOn = h('input', { type: 'checkbox', id: 'pl-only' });
-    body.append(
-      h('label', { class: 'house-on', for: 'pl-use' }, [useOn, ' Play this playlist in the room']),
-      h('label', { class: 'house-on', for: 'pl-only' }, [onlyOn, ' Only this playlist (plus songs guests name)']),
-      h('p', { class: 'hint', text: 'Otherwise the playlist joins the room’s other music, and the house plays its songs on its turns. Whether the house keeps playing when guests arrive is set under House picks.' })
-    );
-    var save = h('button', { type: 'button', class: 'btn primary', id: 'pl-save', text: 'Save playlist' });
-    var status = h('p', { class: 'hint', role: 'status', id: 'pl-status' });
-    body.append(save, status);
-    box.appendChild(det);
-    det.addEventListener('toggle', function () { if (!det.open) stopPreview(); });
+    var status = h('p', { class: 'hint', role: 'status', id: 'pl-msg' }); // library messages (opened, made, deleted)
+    body.append(status);
 
-    function dirty() { u.dirty = true; status.textContent = ''; }
+    function dirty() { u.dirty = true; status.textContent = ''; if (onChange) onChange(); }
     function have(s) { var k = key(s); return u.songs.some(function (x) { return key(x) === k; }); }
     function add(songs) {
       var added = 0;
@@ -199,12 +183,12 @@
       if (u.dirty && !confirm('Switch playlists? Changes not saved will be lost.')) { libSelect.value = u.libId || ''; return; }
       var id = libSelect.value;
       delBtn.disabled = !id;
-      if (!id) { u.libId = null; u.dirty = false; u.shownSig = ''; sync(true); return; }
+      if (!id) { u.libId = null; dirty(); status.textContent = 'This playlist is now kept with this room only.'; return; }
       var r = await http('GET', '/api/me/playlists/' + encodeURIComponent(id));
       if (!r.ok) { status.textContent = 'Could not open that playlist.'; return; }
       u.libId = id; u.name = r.data.playlist.name; u.songs = r.data.playlist.songs.slice();
       nameInput.value = u.name; renderList(); refreshResults();
-      u.dirty = true; status.textContent = 'Opened “' + u.name + '”. Save to use it in this room.';
+      dirty(); status.textContent = 'Opened “' + u.name + '”. Save to use it in this room.';
     });
     newBtn.addEventListener('click', async function () {
       if (u.dirty && !confirm('Start a new playlist? Changes not saved will be lost.')) return;
@@ -212,7 +196,7 @@
       if (!r.ok) { status.textContent = (r.data && r.data.error) || 'Could not make a new playlist.'; return; }
       u.libId = r.data.playlist.id; u.name = 'New playlist'; u.songs = [];
       nameInput.value = u.name; renderList(); refreshResults(); await loadLibrary(u.libId);
-      u.dirty = true; nameInput.focus(); nameInput.select(); status.textContent = 'Name it, then add songs.';
+      dirty(); nameInput.focus(); nameInput.select(); status.textContent = 'Name it, then add songs.';
     });
     delBtn.addEventListener('click', async function () {
       if (!u.libId || !confirm('Delete “' + u.name + '” from your account? Rooms already playing it keep their copy.')) return;
@@ -221,65 +205,35 @@
       if (r.ok) { u.libId = null; await loadLibrary(''); }
     });
     nameInput.addEventListener('input', function () { u.name = nameInput.value; dirty(); });
-    useOn.addEventListener('change', dirty); onlyOn.addEventListener('change', dirty);
 
-    save.addEventListener('click', async function () {
-      var name = nameInput.value.replace(/\s+/g, ' ').trim() || 'House playlist', songs = u.songs.map(forSaving);
-      save.disabled = true; status.textContent = 'Saving…';
-      try {
-        if (u.signedIn && u.libId) {
-          var lr = await http('PUT', '/api/me/playlists/' + encodeURIComponent(u.libId), { name: name, songs: songs });
-          if (!lr.ok) throw new Error('library');
-        }
-        if (useOn.checked && !songs.length) { status.textContent = 'Add at least one song before playing the playlist.'; save.disabled = false; return; }
-        // Not playing it still keeps it with the room, so a host without an account does not lose it.
-        var playlist = songs.length ? { id: u.libId, name: name, songs: songs } : null;
-        var room = await http('POST', '/api/rooms/' + code + '/host/house', useOn.checked
-          ? { enabled: true, playlistOn: true, only: onlyOn.checked, playlist: playlist }
-          : { playlistOn: false, only: false, playlist: playlist }, H.headers);
-        if (!room.ok) throw new Error('room');
-        u.dirty = false; u.shownSig = '';
-        status.textContent = useOn.checked ? (onlyOn.checked ? 'Saved. The room now plays only this playlist, in the order your guests’ tastes suggest.' : 'Saved. The playlist is now part of the room’s music.') : 'Saved.';
-        if (u.signedIn) loadLibrary();
-      } catch (e) { status.textContent = 'Could not save. Try again.'; }
-      save.disabled = false;
-    });
-
-    u.det = det; u.badge = badge; u.useOn = useOn; u.onlyOn = onlyOn; u.nameInput = nameInput; u.renderList = renderList; u.status = status;
-    u.loadLibrary = loadLibrary;
+    // ---- for the House music card ----
+    u.el = body;
+    u.stopPreview = stopPreview;
+    // The playlist as the room keeps it, or null when it has no songs.
+    u.get = function () {
+      var name = nameInput.value.replace(/\s+/g, ' ').trim() || 'House playlist';
+      return u.songs.length ? { id: u.libId, name: name, songs: u.songs.map(forSaving) } : null;
+    };
+    // Show the room's playlist (from GET host/house), unless the host is editing.
+    u.load = function (full) {
+      if (u.dirty) return;
+      u.songs = full ? full.songs.slice() : []; u.name = full ? full.name : 'House playlist'; u.libId = full && full.id || null;
+      nameInput.value = u.name; renderList(); refreshResults();
+      if (u.signedIn) loadLibrary(u.libId || '');
+    };
+    // Save the open library playlist to the account (nothing to do for a room-only playlist).
+    u.saveLibrary = async function () {
+      if (!u.signedIn || !u.libId) return true;
+      var pl = u.get() || { name: nameInput.value.trim() || 'House playlist', songs: [] };
+      var r = await http('PUT', '/api/me/playlists/' + encodeURIComponent(u.libId), { name: pl.name, songs: pl.songs || [] });
+      if (r.ok) loadLibrary();
+      return r.ok;
+    };
+    u.saved = function () { u.dirty = false; };
     renderList();
     loadLibrary();
     return u;
   }
 
-  // Show what the room has, unless the host is in the middle of editing.
-  async function sync(force) {
-    if (!ui || !state || !state.house) return;
-    var hs = state.house, pl = hs.playlist;
-    var live = pl && hs.enabled && hs.playlistOn;
-    ui.badge.textContent = pl ? ' · ' + pl.count + (pl.count === 1 ? ' song' : ' songs') + (live ? (hs.playing ? ', playing' : ', on') : '') : '';
-    ui.badge.className = 'house-badge' + (live ? ' on' : '');
-    var sig = JSON.stringify([hs.enabled, hs.playlistOn, hs.only, pl]);
-    if ((!force && sig === ui.shownSig) || ui.dirty) return;
-    ui.shownSig = sig;
-    ui.useOn.checked = !!(hs.enabled && hs.playlistOn && pl); ui.onlyOn.checked = !!hs.only;
-    if (!pl) { if (force) { ui.songs = []; ui.name = 'House playlist'; ui.nameInput.value = ui.name; ui.renderList(); } return; }
-    // The live view carries only the playlist's name and size; the songs come from the room.
-    var r = await window.RoomBlendUI.http('GET', '/api/rooms/' + window.RoomBlendHost.code + '/host/house', null, window.RoomBlendHost.headers);
-    if (!r.ok || !r.data || !r.data.house || !r.data.house.playlist || ui.dirty) return;
-    var full = r.data.house.playlist;
-    ui.songs = full.songs.slice(); ui.name = full.name; ui.libId = full.id || null; ui.nameInput.value = full.name;
-    ui.renderList();
-    if (ui.signedIn) ui.loadLibrary(ui.libId || '');
-  }
-
-  function scan() {
-    var m = document.getElementById('house-mount');
-    if (!m || m.getAttribute('data-playlists')) return;
-    var u = build(m); if (!u) return;
-    m.setAttribute('data-playlists', '1'); ui = u; sync();
-  }
-  new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
-  scan();
-  window.RoomBlendPlaylists = { update: function (st) { state = st; scan(); sync(); } };
+  window.RoomBlendPlaylistEditor = { create: create };
 })();

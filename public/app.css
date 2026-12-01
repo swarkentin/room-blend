@@ -1051,6 +1051,18 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .sr-manual[hidden] { display: none; }
 .guest-add-song [hidden], .host-add-song [hidden] { display: none !important; }
 
+/* House music card (public/house.js) */
+.house-now { margin: 2px 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--soft); font-size: 14px; line-height: 1.45; }
+.house-use { border: 0; padding: 0; margin: 0 0 12px; }
+.house-use legend { font-weight: 600; margin-bottom: 6px; }
+.house-choice { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; margin: 0 0 6px; cursor: pointer; }
+.house-choice:has(input:checked) { border-color: var(--accent, currentColor); }
+.house-choice input { margin-top: 3px; }
+.house-choice-text { display: flex; flex-direction: column; gap: 2px; }
+.house-choice-text .hint { margin: 0; }
+.house-sub { font-size: 15px; margin: 10px 0 6px; }
+.house-style[hidden], .house-playlist[hidden] { display: none; }
+
 /* ---- The dressing room on a guest's phone (public/dressing.js) ---- */
 .dress summary { display: flex; align-items: center; gap: 8px; }
 .dr-badge { padding: 1px 8px; border-radius: 999px; background: #ffd166; color: #1a1406; font: 700 11px/1.5 var(--font-mono); letter-spacing: .04em; text-transform: uppercase; }
