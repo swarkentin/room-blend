@@ -82,7 +82,8 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     await host.fill('#pl-name', 'Friday patio');
     assert.ok(/plays only “Friday patio” \(6 songs\).*Not saved yet/.test(await host.textContent('#house-now')), await host.textContent('#house-now'));
     await host.click('#house-save');
-    await until(async () => /^Saved\.$/.test((await host.textContent('#house-status')).trim()), 6000, 'saved');
+    await until(async () => !/Saving/.test(await host.textContent('#house-status')) && /your playlist/.test(await host.textContent('#house > summary')), 15000, 'saved');
+    assert.strictEqual((await host.textContent('#house-status')).trim(), 'Saved.');
     assert.ok(/Nobody is here yet/.test(await host.textContent('#house-now')));
     await until(async () => (await host.textContent('#now-title')).trim() !== 'Nothing yet', 10000, 'music starts');
     const titles = ['Blue Lantern', 'Night Ferry', 'Harbour Lights', 'Low Tide Waltz', 'Iron Tide', 'Black Anvil'];

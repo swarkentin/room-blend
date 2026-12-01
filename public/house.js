@@ -138,8 +138,10 @@
     // The shared chip picker marks chips by what is in `picked`; to show a saved pick it is "clicked" on, the way a host would.
     u.rebuildPicker = function (genres) {
       pickerBox.replaceChildren(); u.picked = [];
-      UI.chipPicker(pickerBox, u.picked, dirty);
+      var loading = true; // showing saved picks is not an edit: it must not clear "Saved." or mark the card unsaved
+      UI.chipPicker(pickerBox, u.picked, function () { if (!loading) dirty(); });
       genres.forEach(function (g) { var b = pickerBox.querySelector('button[data-g="' + String(g).replace(/"/g, '') + '"]'); if (b) b.click(); });
+      loading = false;
     };
     u.renderArtists = renderArtists; u.showSections = showSections; u.explainNow = explainNow;
     u.rebuildPicker([]); renderArtists(); radios.off.checked = true; u.dirty = false; showSections();
