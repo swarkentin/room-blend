@@ -76,6 +76,18 @@ module.exports = async function contract(store, ok) {
   assert.deepStrictEqual(await store.getSearches(['doomed|song'], 2, now), {}, 'a video that has failed in more rooms than it played in is no longer served');
   ok('lookups: failures withdraw votes and retire bad videos');
 
+  // songs a host without a YouTube key can play: confirmed lookups, best video each, named from the play log
+  await store.upsertPlays('hash-known', [{ at: now - 50, trackId: 'x1', title: 'Take Five', artist: 'Dave Brubeck', genres: ['jazz'], mode: 'blend', present: 2, up: 0, down: 0, skips: 0 }]);
+  const known = await store.knownSongs(2, 50, now + 9);
+  const k5 = known.find((x) => x.key === key);
+  assert.deepStrictEqual(k5, { key, videoId: 'vid-take5', votes: 3, title: 'Take Five', artist: 'Dave Brubeck', genres: ['jazz'] });
+  assert.ok(!known.some((x) => x.key === 'doomed|song'), 'a retired video is not offered');
+  assert.ok(known.every((x) => x.votes >= 2), 'only lookups with a quorum');
+  assert.strictEqual((await store.knownSongs(2, 1, now + 9)).length, 1, 'limited');
+  const unnamed = (await store.knownSongs(1, 50, now + 9)).find((x) => x.key === 'nope|nobody' || x.title === null);
+  assert.ok(!unnamed || (unnamed.title === null && unnamed.artist === null), 'a lookup no room logged a play for has no display name');
+  ok('known songs: confirmed lookups with their best video, most agreed first, named and tagged from the play log');
+
   // old votes stop counting
   await store.recordPlay('old-1', 'vid-old', true, 'old|song', now);
   await store.recordPlay('old-2', 'vid-old', true, 'old|song', now);

@@ -439,6 +439,63 @@ async function artistGenres(artist) {
   return genres;
 }
 
+// Songs the shared catalogue can play with no YouTube search ({title, artist, id, genres}), for hosts without a YouTube key.
+// The list changes slowly, so it is worked out at most every ten minutes and shared by every host.
+let knownCache = { at: 0, songs: /** @type {any[]} */ ([]) };
+async function knownSongs(now = Date.now()) {
+  if (now - knownCache.at < 10 * 60000) return knownCache.songs;
+  const title = (s) => s.replace(/\b([a-z])/g, (c) => c.toUpperCase()); // a lookup key is lower case; used only when no room logged the play
+  const rows = await store.knownSongs(catalog.quorum, 600, now);
+  const songs = [];
+  for (const r of rows) {
+    const [t, a] = String(r.key).split('|');
+    const song = { title: r.title || title(t || ''), artist: r.artist || title(a || ''), id: r.videoId, genres: (r.genres || []).filter((g) => Engine.GENRES.includes(g)).slice(0, 3) };
+    if (song.title && song.artist && /^[A-Za-z0-9_-]{11}$/.test(song.id)) songs.push(song);
+  }
+  // A song no room logged takes its artist's genres from the shared artist cache (stored answers only: no MusicBrainz request).
+  const untagged = songs.filter((x) => !x.genres.length).slice(0, 300);
+  for (let i = 0; i < untagged.length; i += 20) {
+    await Promise.all(untagged.slice(i, i + 20).map(async (x) => {
+      try {
+        const hit = await store.getArtistGenres(Engine.normKey(x.artist));
+        if (hit) x.genres = hit.map((g) => g.slice(0, g.lastIndexOf('|'))).filter((g) => Engine.GENRES.includes(g)).slice(0, 3);
+      } catch (e) { /* no genres for this one */ }
+    }));
+  }
+  knownCache = { at: now, songs };
+  return songs;
+}
+
+// Titles of YouTube videos by id, from YouTube's public oEmbed endpoint (no key). Used when a host pastes a YouTube playlist: the
+// player lists its video ids, and this names them. An unavailable, private or non-embeddable video comes back null.
+const OEMBED = process.env.YOUTUBE_OEMBED_URL || 'https://www.youtube.com/oembed';
+const oembedCache = new Map();
+/** @param {string[]} ids @returns {Promise<Record<string, {title: string, channel: string} | null>>} */
+async function videoTitles(ids) {
+  /** @type {Record<string, {title: string, channel: string} | null>} */
+  const out = {};
+  const todo = ids.filter((id) => { if (oembedCache.has(id)) { out[id] = oembedCache.get(id); return false; } return true; });
+  let next = 0;
+  async function worker() {
+    while (next < todo.length) {
+      const id = todo[next++];
+      let v = null;
+      try {
+        const u = new URL(OEMBED);
+        u.searchParams.set('url', 'https://www.youtube.com/watch?v=' + id); u.searchParams.set('format', 'json');
+        const r = await fetch(u, { signal: AbortSignal.timeout(5000) });
+        if (r.ok) { const j = await r.json(); if (j && typeof j.title === 'string') v = { title: j.title.slice(0, 200), channel: String(j.author_name || '').slice(0, 120) }; }
+        else if (r.status >= 500 || r.status === 429) { out[id] = null; continue; } // YouTube is struggling: do not remember the miss
+      } catch (e) { out[id] = null; continue; }
+      out[id] = v;
+      oembedCache.set(id, v);
+      if (oembedCache.size > 20000) oembedCache.delete(oembedCache.keys().next().value);
+    }
+  }
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return out;
+}
+
 // A house playlist can be 500 songs with covers: allow its request body to be that big (about 150 KB), with room to spare.
 const PLAYLIST_BODY = 512 * 1024;
 const MAX_PLAYLISTS = 50; // per account
@@ -624,6 +681,8 @@ async function api(req, res, url) {
         return ok ? sendJson(res, 200, { ok: true }) : sendJson(res, 400, { error: 'bad feedback' });
       }
       if (parts.length === 2 && action === 'stats' && m === 'GET') return sendJson(res, 200, await catalog.stats());
+      // GET /api/catalog/known: songs any host can play without a YouTube key, because rooms have already confirmed their video.
+      if (parts.length === 2 && action === 'known' && m === 'GET') { L.count('catalog.known'); return sendJson(res, 200, { songs: await knownSongs() }); }
       return sendJson(res, 404, { error: 'not found' });
     } catch (e) {
       if (e && e.status) throw e; // body too large, bad json: handled by the caller
@@ -956,11 +1015,20 @@ async function api(req, res, url) {
       }
       return sendJson(res, 200, { source, hours, recap: Recap.recap(rows, { since: hours ? Date.now() - hours * 3600000 : 0 }) });
     }
+    // GET host/youtube-titles?ids=a,b,c (up to 50): names for the videos of a YouTube playlist the host pasted. Host only, so the
+    // server is not an open proxy to YouTube.
+    if (act === 'youtube-titles' && m === 'GET' && parts.length === 4) {
+      const ids = [...new Set(String(url.searchParams.get('ids') || '').split(',').filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id)))].slice(0, 50);
+      if (!ids.length) return sendJson(res, 400, { error: 'ids are required' });
+      L.count('youtube.titles', ids.length);
+      return sendJson(res, 200, { videos: await videoTitles(ids) });
+    }
     if (act === 'advance' && m === 'POST') { room.advance(); }
     else if (act === 'opts' && m === 'POST') { room.setOpts(body); saveRooms(); }
     // GET host/house: the house picks with the whole playlist (the host view carries only its name and size).
     else if (act === 'house' && m === 'GET') return sendJson(res, 200, { house: room.house });
     else if (act === 'house' && m === 'POST') { room.setHouse(body); saveRooms(); tagHousePlaylist(room); }
+    else if (act === 'known-only' && m === 'POST') { room.setKnownOnly(body.on === true); saveRooms(); }
     else if (act === 'requests' && m === 'POST') {
       if (body.remove && typeof body.id === 'string') {
         if (!room.removeRequest(body.id)) return sendJson(res, 404, { error: 'request not found' });

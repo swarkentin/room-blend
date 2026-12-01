@@ -24,7 +24,7 @@
     return b;
   }
   // What a room song keeps: the preview link is only for building the list.
-  function forSaving(s) { var o = { title: s.title, artist: s.artist }; ['id', 'artwork', 'duration', 'genres'].forEach(function (k) { if (s[k] !== undefined) o[k] = s[k]; }); return o; }
+  function forSaving(s) { var o = { title: s.title, artist: s.artist }; ['id', 'yt', 'artwork', 'duration', 'genres'].forEach(function (k) { if (s[k] !== undefined) o[k] = s[k]; }); return o; }
   function totalTime(songs) {
     var sec = songs.reduce(function (t, s) { return t + (Number(s.duration) || 0); }, 0);
     if (!sec) return '';
@@ -60,6 +60,30 @@
     var results = h('div', { id: 'pl-results', class: 'song-suggestions', role: 'listbox', 'aria-label': 'Songs to add', hidden: 'hidden' });
     var searchMsg = h('p', { class: 'hint', role: 'status' });
     body.append(search, searchMsg, results);
+
+    // Or bring a whole YouTube playlist: its songs keep their videos, so they play through YouTube with no key.
+    var ytLink = h('input', { type: 'url', id: 'pl-yt-link', placeholder: 'https://www.youtube.com/playlist?list=…', 'aria-label': 'YouTube playlist link', autocomplete: 'off' });
+    var ytBtn = h('button', { type: 'button', class: 'btn', id: 'pl-yt-import', text: 'Add from YouTube' });
+    var ytMsg = h('p', { class: 'hint', role: 'status', id: 'pl-yt-msg' });
+    body.append(h('details', { class: 'pl-yt' }, [
+      h('summary', { text: 'Paste a YouTube playlist' }),
+      h('p', { class: 'hint', text: 'Any public or unlisted YouTube playlist (the first 200 videos). Its songs play through YouTube, with or without a Google key.' }),
+      h('div', { class: 'row' }, [ytLink, ytBtn]), ytMsg,
+    ]));
+    ytBtn.addEventListener('click', async function () {
+      var src = window.Providers && window.Providers.get && window.Providers.get('youtube');
+      if (!src || !src.importPlaylist) { ytMsg.textContent = 'YouTube is not available on this page.'; return; }
+      ytBtn.disabled = true;
+      try {
+        var got = await src.importPlaylist(ytLink.value, function (text) { ytMsg.textContent = text; });
+        var n = add(got.songs);
+        ytMsg.textContent = n
+          ? 'Added ' + n + (n === 1 ? ' song' : ' songs') + (got.skipped ? '. Left out ' + got.skipped + ' that were unavailable or not clearly a song.' : '.') + ' Save to use them.'
+          : got.songs.length ? 'Those songs are already in the playlist.' : 'No songs could be read from that playlist.';
+        if (n) ytLink.value = '';
+      } catch (e) { ytMsg.textContent = e.message || 'Could not read that playlist.'; }
+      ytBtn.disabled = false;
+    });
 
     // The list itself.
     var summary = h('p', { class: 'hint pl-summary', role: 'status' });
