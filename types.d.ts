@@ -66,6 +66,8 @@ interface BuildOptions {
   /** Airtime each person has had so far. */
   served?: Record<string, number>;
   keep?: Array<Pick<QueueItem, 'track' | 'mode' | 'owner'>>;
+  /** A small, chosen catalogue (a house playlist): cycle rather than go quiet. */
+  loop?: boolean;
   lastPrimary?: string;
   prevPrimary?: string;
   seed?: number;

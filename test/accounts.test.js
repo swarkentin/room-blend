@@ -154,6 +154,7 @@ const newRoom = async (who) => { const r = (await req('POST', '/api/rooms', unde
   ok('catalogue votes count per account, not per room');
 
   // ---- house playlists: a library kept by the account ----
+  await new Promise((r) => setTimeout(r, 3000)); // let this visitor's request allowance refill (60 at once, 20 a second)
   const P = '/api/me/playlists';
   assert.strictEqual((await req('GET', P)).status, 401, 'signed out: sign in first');
   assert.deepStrictEqual((await req('GET', P, null, as('pam'))).json, { playlists: [] });

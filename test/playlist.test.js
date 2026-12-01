@@ -119,6 +119,31 @@ const inList = new Set(playlist.songs.map(key));
   assert.ok(r.catalog.tracks.length > 1000 && !r.catalog.tracks.some((t) => t.title === 'Iron Tide 0'));
   assert.ok(r.house.playlist, 'the playlist is kept for next time');
   ok('turning house picks off returns the room to its usual music, and keeps the playlist for next time');
+
+  const k = mk();
+  k.setHouse({ enabled: true, genres: ['jazz'], playlist, only: true });
+  k.setHouse({ playlistOn: false });
+  assert.ok(k.house.playlist && !k.house.playlistOn && !k.house.only, 'kept, not played, and "only" goes with it');
+  assert.ok(k.catalog.tracks.length > 1000 && !k.catalog.tracks.some((t) => t.title === 'Iron Tide 0'));
+  assert.deepStrictEqual(k.houseGuest().songs, [], 'the house keeps its genre picks without the playlist');
+  k.setHouse({ playlistOn: true });
+  assert.ok(k.catalog.tracks.some((t) => t.title === 'Iron Tide 0'));
+  ok('a playlist can be kept with the room without playing it, and switched back on');
+}
+
+// ---- a playlist room never goes quiet: it cycles, even with few artists ----
+{
+  const few = [['Blue Lantern', 'Ora Quintet', 'jazz'], ['Night Ferry', 'Ora Quintet', 'jazz'], ['Iron Tide', 'Grimhold', 'metal'],
+    ['Harbour Lights', 'Ora Quintet', 'jazz'], ['Low Tide Waltz', 'Ora Quintet', 'jazz'], ['Black Anvil', 'Grimhold', 'metal']].map(([title, artist, g]) => ({ title, artist, genres: [g] }));
+  const r = mk();
+  r.setHouse({ enabled: true, only: true, playlist: { songs: few } });
+  assert.ok(r.queue.length >= 4, 'two artists still fill the queue: ' + r.queue.map((q) => q.track.title));
+  const heard = [];
+  for (let i = 0; i < 24; i++) { assert.ok(r.nowItem, 'still playing after ' + i + ' songs'); heard.push(r.nowItem.track.title); r.advance(); }
+  assert.strictEqual(new Set(heard).size, 6, 'with nobody here, every song comes round');
+  for (let i = 1; i < heard.length; i++) assert.notStrictEqual(heard[i], heard[i - 1], 'never the same song twice in a row');
+  ok('a playlist room cycles instead of going quiet, even with only two artists');
+
 }
 
 console.log(n + ' playlist checks passed');

@@ -478,7 +478,8 @@
       return;
     }
     var H = { 'x-host-key': key };
-    window.RoomBlendUI = { chipPicker: chipPicker }; // for panels in their own files (house picks)
+    // For panels in their own files (house picks, house playlists): the shared chip picker and the shared search pieces.
+    window.RoomBlendUI = { chipPicker: chipPicker, h: h, http: http, resultRow: resultRow, liveSearch: liveSearch, keyNav: keyNav, browse: browse, artistUrl: artistUrl, albumUrl: albumUrl };
     window.RoomBlendHost = { code: code, headers: H }; // lets the YouTube source reach the shared catalogue as this room's host
     var post = function (p, body) { return http('POST', '/api/rooms/' + code + '/host/' + p, body || {}, H); };
     var joinUrl = (C.publicUrl || location.origin) + '/' + code;
@@ -1117,6 +1118,7 @@
         $('btn-pause').textContent = S.paused ? 'Resume' : 'Pause';
       }
       if (window.RoomBlendHouse) window.RoomBlendHouse.update(st);
+      if (window.RoomBlendPlaylists) window.RoomBlendPlaylists.update(st);
       if (window.RoomBlendOnboard && S.prov) window.RoomBlendOnboard.update(st, { sourceReady: !!(S.prov.ready() || (S.prov.kind === 'manual' && !!lsGet('rb-source'))), sourceName: S.prov.name });
       refreshIfSafe();
       saveSnap(code, st);
