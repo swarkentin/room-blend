@@ -20,57 +20,75 @@
   function $(id) { return document.getElementById(id); }
 
   // Song autocomplete is deliberately advisory: a guest can always submit the text they typed.
+  // The song field takes free text ("creep radiohead"): choosing a result fills in both fields and sends the request. The artist
+  // field narrows the search, and both together are the fallback for a song no search finds.
   function songAutocomplete(code, titleInput, artistInput, status, headers, onSelect) {
-    var results = h('div', { class: 'song-suggestions', role: 'list', 'aria-label': 'Matching songs' });
+    var results = h('div', { class: 'song-suggestions', role: 'listbox', 'aria-label': 'Matching songs' });
     artistInput.insertAdjacentElement('afterend', results);
-    var timer = null, sequence = 0, live = searchBox();
-    function clear() { results.replaceChildren(); results.hidden = true; }
-    async function search() {
-      var title = titleInput.value.trim(), artist = artistInput.value.trim(), q = title || artist, mine = ++sequence;
-      clear(); status.textContent = '';
-      if (q.length < 2) return;
-      status.textContent = 'Looking for matching songs…';
-      var params = new URLSearchParams();
-      if (title) params.set('title', title);
-      if (artist) params.set('artist', artist);
-      var response;
-      try { response = await live.get('/api/rooms/' + code + '/search?' + params.toString(), headers); }
-      catch (e) { if (mine === sequence) status.textContent = 'Song suggestions are unavailable. You can still enter the song yourself.'; return; }
-      if (mine !== sequence) return;
-      var songs = response.ok && response.data && Array.isArray(response.data.songs) ? response.data.songs : [];
-      if (!songs.length) {
-        status.textContent = response.data && response.data.lookupUnavailable ? 'Song search is unavailable right now. You can still enter the song yourself.' : 'No matching songs found. You can still enter the song yourself.';
+    if (!titleInput.getAttribute('placeholder') || titleInput.getAttribute('placeholder') === 'Song title') titleInput.setAttribute('placeholder', 'Search songs, or type a title');
+    var shown = null;
+    function clear() { results._view = (results._view || 0) + 1; results.replaceChildren(); results.hidden = true; shown = null; }
+    function pick(song) {
+      titleInput.value = song.title; artistInput.value = song.artist;
+      live.reset(); clear();
+      if (onSelect) onSelect(song);
+      else { status.textContent = 'Selected ' + song.title + ' — ' + song.artist + '.'; titleInput.focus(); }
+    }
+    function songButton(song, top) {
+      return resultRow({ tag: 'button', cls: 'song-suggestion', top: top, art: song.artwork || '', title: song.title,
+        meta: top ? RS.topMeta({ kind: 'song', artist: song.artist, album: song.album, duration: song.duration }) : RS.songMeta(song),
+        badge: RS.stateLabel(song), attrs: { role: 'option', onclick: function () { pick(song); } } });
+    }
+    function openRow(item, kind, top) {
+      var url = kind === 'artist' ? artistUrl(code, item) : albumUrl(code, item);
+      if (!url) return null;
+      return resultRow({ art: item.artwork || '', round: kind === 'artist', top: top, title: kind === 'artist' ? item.name : item.title,
+        meta: kind === 'artist' ? (top ? RS.topMeta({ kind: 'artist', songs: item.songs }) : 'Artist') : 'Album · ' + item.artist,
+        actions: [h('button', { type: 'button', class: 'btn small', text: 'See songs', onclick: function () {
+          browse(results, { title: kind === 'artist' ? item.name : item.title + ' · ' + item.artist, url: url, headers: headers, focus: true,
+            row: function (s) { return songButton(s, false); }, back: function () { if (shown) draw(shown.data, shown.interim); } });
+        } })] });
+    }
+    function draw(data, interim) {
+      results._view = (results._view || 0) + 1;
+      shown = { data: data, interim: interim };
+      var songs = data.songs || [], top = data.top || (songs[0] ? { kind: 'song', title: songs[0].title, artist: songs[0].artist } : null);
+      var topArtist = top && top.kind === 'artist' ? openRow(top, 'artist', true) : null;
+      results.replaceChildren();
+      if (!songs.length && !topArtist) {
+        results.hidden = true;
+        status.textContent = data.lookupUnavailable ? 'Song search is unavailable right now. You can still enter the song yourself.' : 'No matching songs found. You can still enter the song yourself.';
         return;
       }
       results.hidden = false;
-      songs.slice(0, 6).forEach(function (song) {
-        var button = h('button', { type: 'button', class: 'song-suggestion', role: 'listitem' }, [
-          h('strong', { text: song.title }),
-          h('span', { text: song.artist }),
-          sourceName(song) ? h('small', { text: sourceName(song) }) : null,
-        ]);
-        button.addEventListener('click', function () {
-          titleInput.value = song.title;
-          artistInput.value = song.artist;
-          clear();
-          if (onSelect) onSelect(song);
-          else { status.textContent = 'Selected ' + song.title + ' — ' + song.artist + '.'; titleInput.focus(); }
-        });
-        results.appendChild(button);
-      });
-      status.textContent = 'Choose a match, or keep typing your own song.';
+      if (topArtist) results.appendChild(topArtist);
+      songs.slice(0, 6).forEach(function (s, i) { results.appendChild(songButton(s, !topArtist && i === 0)); });
+      if (!interim) {
+        (data.artists || []).filter(function (a) { return !top || top.kind !== 'artist' || a.name !== top.name; }).slice(0, 2)
+          .forEach(function (a) { var r = openRow(a, 'artist', false); if (r) results.appendChild(r); });
+        (data.albums || []).slice(0, 2).forEach(function (al) { var r = openRow(al, 'album', false); if (r) results.appendChild(r); });
+      }
+      status.textContent = interim ? 'Looking for more…' : 'Choose a match, or keep typing your own song.';
     }
-    function changed() {
-      clearTimeout(timer);
-      sequence++;
-      live.cancel();
-      clear();
-      timer = setTimeout(search, 700);
-    }
-    titleInput.addEventListener('input', changed);
-    artistInput.addEventListener('input', changed);
-    titleInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sequence++; clearTimeout(timer); live.cancel(); clear(); } });
-    artistInput.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sequence++; clearTimeout(timer); live.cancel(); clear(); } });
+    var live = liveSearch({
+      query: function () { return titleInput.value.trim() || artistInput.value.trim(); },
+      url: function () {
+        var params = new URLSearchParams(), title = titleInput.value.trim(), artist = artistInput.value.trim();
+        if (title) params.set('title', title);
+        if (artist) params.set('artist', artist);
+        return '/api/rooms/' + code + '/search?' + params.toString();
+      },
+      headers: function () { return headers; },
+      onClear: function () { clear(); status.textContent = ''; },
+      onLoading: function () { clear(); status.textContent = 'Looking for matching songs…'; },
+      onResults: function (data, q, interim) { draw(data, interim); },
+      onError: function () { status.textContent = 'Song suggestions are unavailable. You can still enter the song yourself.'; },
+    });
+    titleInput.addEventListener('input', live.changed);
+    artistInput.addEventListener('input', live.changed);
+    function close() { live.cancel(); clear(); }
+    keyNav(titleInput, results, close);
+    keyNav(artistInput, results, close);
     return results;
   }
   function pct(v) { return Math.round(v * 100); }
@@ -195,6 +213,82 @@
     }
     return { cancel: cancel, get: get };
   }
+
+  var RS = window.RBSearch;
+  // One search result: artwork, a title with a line under it, a badge for what the room is doing with it, and any buttons.
+  // tag 'button' makes the whole row the action (request forms, block list); 'div' rows hold buttons of their own.
+  function resultRow(o) {
+    var art = o.art === undefined ? null : h('span', { class: 'sr-art' + (o.round ? ' round' : ''), 'aria-hidden': 'true' },
+      o.art ? [h('img', { src: o.art, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' })] : []);
+    var props = { class: (o.cls ? o.cls + ' ' : '') + 'sr-row' + (o.top ? ' sr-top' : '') };
+    if (o.tag === 'button') props.type = 'button';
+    for (var k in (o.attrs || {})) props[k] = o.attrs[k];
+    return h(o.tag || 'div', props, [
+      art,
+      h('span', { class: 'sr-text' }, [h('span', { class: 'sr-title', text: o.title }), o.meta ? h('span', { class: 'sr-meta', text: o.meta }) : null]),
+      o.badge ? h('span', { class: 'sr-badge', text: o.badge }) : null,
+    ].concat(o.actions || []));
+  }
+
+  // Arrow keys move between the buttons in a results list and back to the search box; Escape closes the list.
+  function keyNav(input, container, onEscape) {
+    function items() { return [].slice.call(container.querySelectorAll('button:not([disabled])')).filter(function (b) { return b.offsetParent !== null; }); }
+    function move(e) {
+      if (e.key === 'Escape') { if (onEscape) onEscape(); input.focus(); return; }
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(e.key) < 0) return;
+      if (e.target === input && (e.key === 'Home' || e.key === 'End')) return; // the text box keeps Home and End
+      var list = items(), next = RS.step(list.indexOf(document.activeElement), list.length, e.key);
+      if (!list.length) return;
+      e.preventDefault();
+      if (next < 0) input.focus(); else list[next].focus();
+    }
+    input.addEventListener('keydown', move);
+    container.addEventListener('keydown', move);
+  }
+
+  // Search as you type. Waits a quarter second after the last key; while the new answer loads, shows the earlier one narrowed
+  // to what is typed now; an older answer never replaces a newer one. o: query() -> text, url(q), headers(), min,
+  // onLoading(q), onResults(data, q, interim), onClear(), onError().
+  function liveSearch(o) {
+    var box = searchBox(), timer = null, seq = 0, last = null, lastQ = '';
+    function cancel() { clearTimeout(timer); seq++; box.cancel(); }
+    function changed() {
+      cancel();
+      var q = o.query(), mine = seq;
+      if (RS.norm(q).length < (o.min || 2)) { last = null; lastQ = ''; o.onClear(q); return; }
+      var interim = RS.narrow(last, lastQ, q);
+      if (interim) o.onResults(interim, q, true); else o.onLoading(q);
+      timer = setTimeout(async function () {
+        var r;
+        try { r = await box.get(o.url(q), o.headers ? o.headers() : {}); }
+        catch (e) { if (mine === seq) o.onError(); return; }
+        if (mine !== seq) return;
+        if (!r.ok || !r.data) { o.onError(); return; }
+        last = r.data; lastQ = q;
+        o.onResults(r.data, q, false);
+      }, RS.DEBOUNCE_MS);
+    }
+    return { changed: changed, cancel: cancel, reset: function () { cancel(); last = null; lastQ = ''; } };
+  }
+
+  // Show an artist's top songs or an album's tracks in place of the results, with a way back. A newer search or a second
+  // browse makes an older one drop its answer (container._view counts views).
+  async function browse(container, o) {
+    var view = container._view = (container._view || 0) + 1;
+    var head = h('div', { class: 'sr-browse-head' }, [h('button', { type: 'button', class: 'btn small', text: 'Back', onclick: o.back }), h('strong', { text: o.title })]);
+    container.replaceChildren(head, h('p', { class: 'hint', text: 'Loading songs…' }));
+    container.hidden = false;
+    var r = null;
+    try { r = await http('GET', o.url, null, o.headers || {}); } catch (e) { r = null; }
+    if (container._view !== view) return;
+    var songs = r && r.ok && r.data && Array.isArray(r.data.songs) ? r.data.songs : [];
+    container.replaceChildren(head);
+    if (!songs.length) { container.appendChild(h('p', { class: 'hint', text: r && r.ok ? 'No songs found.' : 'Could not load these songs. Try again.' })); return; }
+    songs.forEach(function (s) { container.appendChild(o.row(s)); });
+    var first = container.querySelector('button:not([disabled]):not(.btn)'); if (first && o.focus) first.focus();
+  }
+  function artistUrl(code, a) { return a && /^dz:\d+$/.test(String(a.id || '')) ? '/api/rooms/' + code + '/search/artist/' + encodeURIComponent(a.id) : null; }
+  function albumUrl(code, al) { return al && al.id ? '/api/rooms/' + code + '/search/album/' + encodeURIComponent(al.id) + '?all=1' : null; }
   function copy(text, el) {
     function fb() { el.textContent = 'Select and copy it'; }
     try { navigator.clipboard.writeText(text).then(function () { el.textContent = 'Copied'; setTimeout(function () { el.textContent = 'Copy'; }, 1500); }, fb); } catch (e) { fb(); }
@@ -673,11 +767,48 @@
       $(p[0]).addEventListener('change', function () { var o = {}; o[p[1]] = Number($(p[0]).value); post('fights', o); });
     });
     $('duel-cancel').addEventListener('click', function () { post('fights', { cancel: true }); });
-    var blockMode = 'artist', blockSelection = null, blockTimer = null, blockSequence = 0, blockLive = searchBox();
+    var blockMode = 'artist', blockSelection = null;
     function clearBlockSelection() { blockSelection = null; $('block-selection').hidden = true; }
+    function blockStatus(text) { $('block-search-status').textContent = text; }
+    function blockClear() { var results = $('block-search-results'); results._view = (results._view || 0) + 1; results.replaceChildren(); results.hidden = true; }
+    function choose(selection, title, subtitle) {
+      blockSelection = selection; blockClear();
+      $('block-selection-title').textContent = title; $('block-selection-subtitle').textContent = subtitle;
+      $('block-selection').hidden = false; blockStatus('Confirm to add this exclusion.');
+    }
+    function blockSongRow(item) {
+      return resultRow({ tag: 'button', cls: 'song-suggestion', art: item.artwork || '', title: item.title, meta: RS.songMeta(item), badge: RS.stateLabel(item),
+        attrs: { role: 'option', onclick: function () { choose({ type: 'song', title: item.title, artist: item.artist }, item.title, item.artist); } } });
+    }
+    var blockLive = liveSearch({
+      min: 3,
+      query: function () { return $('block-search-input').value.trim(); },
+      url: function (q) { var params = new URLSearchParams(); if (blockMode === 'artist') params.set('q', q); else params.set('title', q); return '/api/rooms/' + code + '/search?' + params.toString(); },
+      headers: function () { return H; },
+      onClear: function () { clearBlockSelection(); blockClear(); blockStatus('Type at least 3 characters to search.'); },
+      onLoading: function () { clearBlockSelection(); blockClear(); blockStatus('Searching…'); },
+      onError: function () { blockStatus('Search is temporarily unavailable. Try again.'); },
+      onResults: function (data, q, interim) {
+        var mode = blockMode, items = (mode === 'artist' ? data.artists : data.songs) || [], results = $('block-search-results');
+        blockClear();
+        if (!items.length) { if (!interim) blockStatus(data.lookupUnavailable ? 'Music search is unavailable right now.' : 'No matches found. Try another search.'); return; }
+        results.hidden = false;
+        items.slice(0, 8).forEach(function (item) {
+          if (mode === 'song') { results.appendChild(blockSongRow(item)); return; }
+          var url = artistUrl(code, item);
+          results.appendChild(resultRow({ tag: 'button', cls: 'song-suggestion', art: item.artwork || '', round: true, title: item.name,
+            meta: item.disambiguation || (item.songs ? item.songs + (item.songs === 1 ? ' song in this room' : ' songs in this room') : 'Artist'),
+            attrs: { role: 'option', onclick: function () { choose({ type: 'artist', artist: item.name }, item.name, item.disambiguation || 'Artist'); } } }));
+          if (url && !interim) results.lastChild.insertAdjacentElement('afterend', h('button', { type: 'button', class: 'btn small sr-more', text: 'Block one of ' + item.name + '’s songs instead', onclick: function () {
+            browse(results, { title: item.name, url: url, headers: H, focus: true, row: blockSongRow, back: function () { blockLive.changed(); } });
+          } }));
+        });
+        blockStatus(interim ? 'Looking for more…' : 'Choose the correct match from the results.');
+      },
+    });
     function setBlockMode(mode) {
-      clearTimeout(blockTimer); blockLive.cancel(); blockSequence++; blockMode = mode; clearBlockSelection(); $('block-search-input').value = ''; $('block-search-results').replaceChildren(); $('block-search-results').hidden = true;
-      $('block-search-status').textContent = mode === 'artist' ? 'Search and select the artist you want to exclude.' : 'Search and select the exact song you want to exclude.';
+      blockLive.reset(); blockMode = mode; clearBlockSelection(); $('block-search-input').value = ''; blockClear();
+      blockStatus(mode === 'artist' ? 'Search and select the artist you want to exclude.' : 'Search and select the exact song you want to exclude.');
       $('block-search-label').textContent = mode === 'artist' ? 'Search for an artist' : 'Search for a song';
       $('block-search-input').placeholder = mode === 'artist' ? 'Start typing an artist name…' : 'Start typing a song title…';
       $('block-mode-artist').classList.toggle('primary', mode === 'artist'); $('block-mode-song').classList.toggle('primary', mode === 'song');
@@ -685,38 +816,8 @@
     }
     $('block-mode-artist').addEventListener('click', function () { setBlockMode('artist'); });
     $('block-mode-song').addEventListener('click', function () { setBlockMode('song'); });
-    $('block-search-input').addEventListener('input', function () {
-      clearTimeout(blockTimer); blockLive.cancel(); var query = this.value.trim(), mine = ++blockSequence; clearBlockSelection();
-      $('block-search-results').replaceChildren(); $('block-search-results').hidden = true;
-      if (query.length < 3) { $('block-search-status').textContent = 'Type at least 3 characters to search.'; return; }
-      $('block-search-status').textContent = 'Searching…';
-      blockTimer = setTimeout(async function () {
-        var mode = blockMode, params = new URLSearchParams(); if (mode === 'artist') params.set('q', query); else params.set('title', query);
-        var response;
-        try { response = await blockLive.get('/api/rooms/' + code + '/search?' + params.toString(), H); }
-        catch (e) { if (mine === blockSequence) $('block-search-status').textContent = 'Search is temporarily unavailable. Try again.'; return; }
-        if (mine !== blockSequence) return;
-        var items = response.ok && response.data ? (mode === 'artist' ? response.data.artists : response.data.songs) || [] : [];
-        if (!items.length) { $('block-search-status').textContent = response.data && response.data.lookupUnavailable ? 'Music search is unavailable right now.' : 'No matches found. Try another search.'; return; }
-        var results = $('block-search-results'); results.hidden = false;
-        items.slice(0, 8).forEach(function (item) {
-          var artistMode = mode === 'artist';
-          var button = h('button', { type: 'button', class: 'song-suggestion', role: 'option' }, artistMode
-            ? [h('strong', { text: item.name }), h('span', { text: item.disambiguation || item.type || 'Artist' }), sourceName(item) ? h('small', { text: sourceName(item) }) : null]
-            : [h('strong', { text: item.title }), h('span', { text: item.artist }), sourceName(item) ? h('small', { text: sourceName(item) }) : null]);
-          button.addEventListener('click', function () {
-            blockSelection = artistMode ? { type: 'artist', artist: item.name } : { type: 'song', title: item.title, artist: item.artist };
-            results.hidden = true; results.replaceChildren();
-            $('block-selection-title').textContent = artistMode ? item.name : item.title;
-            $('block-selection-subtitle').textContent = artistMode ? (item.disambiguation || 'Artist') : item.artist;
-            $('block-selection').hidden = false; $('block-search-status').textContent = 'Confirm to add this exclusion.';
-          });
-          results.appendChild(button);
-        });
-        $('block-search-status').textContent = 'Choose the correct match from the results.';
-      }, 650);
-    });
-    $('block-search-input').addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearTimeout(blockTimer); blockLive.cancel(); blockSequence++; $('block-search-results').hidden = true; clearBlockSelection(); } });
+    $('block-search-input').addEventListener('input', blockLive.changed);
+    keyNav($('block-search-input'), $('block-search-results'), function () { blockLive.cancel(); blockClear(); clearBlockSelection(); });
     $('block-confirm').addEventListener('click', async function () {
       if (!blockSelection) return;
       var selected = blockSelection, result = await post('blocks', selected);
@@ -1383,68 +1484,69 @@
       var results = h('div', { id: 'gv-results', 'aria-live': 'polite' });
       var chosen = h('div', { class: 'chips', id: 'gv-chosen' });
       var msg = h('p', { class: 'hint search-status', id: 'gv-picks-msg', role: 'status' });
-      var timer = null, seq = 0, last = null, live = searchBox();
-      input.addEventListener('input', function () {
-        clearTimeout(timer);
-        live.cancel();
-        var q = input.value.trim(), mine = ++seq;
-        last = null; results.replaceChildren(); results.setAttribute('aria-busy', 'false');
-        msg.classList.remove('is-loading'); msg.textContent = '';
-        if (q.length < 2) return;
-        results.setAttribute('aria-busy', 'true');
-        msg.classList.add('is-loading');
-        msg.textContent = 'Searching the room and online…';
-        timer = setTimeout(function () { run(mine); }, 700);
+      var last = null, lastInterim = false;
+      function busy(on) { results.setAttribute('aria-busy', on ? 'true' : 'false'); msg.classList.toggle('is-loading', !!on); }
+      var live = liveSearch({
+        query: function () { return input.value.trim(); },
+        url: function (q) { return '/api/rooms/' + code + '/search?q=' + encodeURIComponent(q); },
+        headers: function () { return reg ? auth() : {}; },
+        onClear: function () { last = null; results._view = (results._view || 0) + 1; results.replaceChildren(); busy(false); msg.textContent = ''; },
+        // A new search (not a longer version of the last one): clear the old results so nobody adds a match for the old query.
+        onLoading: function () { last = null; results._view = (results._view || 0) + 1; results.replaceChildren(); busy(true); msg.textContent = 'Searching the room and online…'; },
+        onResults: function (data, q, interim) { last = data; lastInterim = interim; busy(interim); draw(); if (interim) msg.textContent = 'Searching the room and online…'; },
+        onError: function () { busy(false); msg.textContent = 'Search is not available right now.'; },
       });
-      async function run(mine) {
-        var q = input.value.trim();
-        if (q.length < 2 || mine !== seq) return;
-        var r;
-        try { r = await live.get('/api/rooms/' + code + '/search?q=' + encodeURIComponent(q), reg ? auth() : {}); }
-        catch (e) {
-          if (mine === seq) {
-            results.setAttribute('aria-busy', 'false');
-            msg.classList.remove('is-loading'); msg.textContent = 'Search is not available right now.';
-          }
-          return;
-        }
-        if (mine !== seq) return; // a newer search is already on its way
-        results.setAttribute('aria-busy', 'false');
-        msg.classList.remove('is-loading');
-        if (!r.ok) { msg.textContent = 'Search is not available right now.'; return; }
-        last = r.data; draw();
+      input.addEventListener('input', function () { browsing = null; live.changed(); });
+      keyNav(input, results, function () { live.cancel(); });
+      function artistRow(x, top) {
+        var haveA = holder.artists.map(function (v) { return v.toLowerCase(); }), on = haveA.indexOf(x.name.toLowerCase()) >= 0, url = artistUrl(code, x);
+        return resultRow({ cls: 'rrow', top: top, art: x.artwork || '', round: true, title: x.name,
+          meta: x.songs ? x.songs + (x.songs === 1 ? ' song here' : ' songs here') : 'Artist',
+          actions: [
+            url ? h('button', { class: 'btn small ghost', type: 'button', text: 'Songs', onclick: function () { openBrowse(x.name, url); } }) : null,
+            h('button', { class: 'btn small', type: 'button', text: on ? 'Added' : 'Add artist', disabled: on || holder.artists.length >= MAX_ARTISTS ? 'disabled' : null, onclick: function () { addArtist(x.name); } }),
+          ] });
+      }
+      function songRow(x, top) {
+        var on = holder.songs.map(songKeyOf).indexOf(songKeyOf(x)) >= 0;
+        return resultRow({ cls: 'rrow', top: top, art: x.artwork || '', title: x.title, meta: RS.songMeta(x), badge: RS.stateLabel(x),
+          actions: [h('button', { class: 'btn small', type: 'button', text: on ? 'Added' : 'Add song', disabled: on || holder.songs.length >= MAX_SONGS ? 'disabled' : null, onclick: function () { addSong(x); } })] });
+      }
+      function albumRow(x) {
+        var roomLeft = holder.songs.length < MAX_SONGS, url = albumUrl(code, x);
+        return resultRow({ cls: 'rrow', art: x.artwork || '', title: x.title, meta: 'Album · ' + x.artist, actions: [
+          url && /^dz:/.test(String(x.id)) ? h('button', { class: 'btn small ghost', type: 'button', text: 'Songs', onclick: function () { openBrowse(x.title + ' · ' + x.artist, url); } }) : null,
+          h('button', { class: 'btn small', type: 'button', text: roomLeft ? 'Add album tracks' : 'Song limit reached', disabled: !roomLeft ? 'disabled' : null, onclick: function (event) { addAlbum(x, event.currentTarget); } }),
+        ] });
+      }
+      var browsing = null;
+      function openBrowse(title, url) {
+        browsing = { title: title, url: url };
+        browse(results, { title: title, url: url, headers: reg ? auth() : {}, row: function (s) { return songRow(s, false); }, back: function () { browsing = null; draw(); } });
       }
       function draw() {
+        if (browsing) { openBrowse(browsing.title, browsing.url); return; } // redraw the open list, e.g. after adding a song from it
+        results._view = (results._view || 0) + 1;
         results.replaceChildren();
         if (!last) return;
         var a = last.artists || [], t = last.songs || [], albums = last.albums || [];
         var typed = input.value.trim().replace(/\s+/g, ' ');
-        var haveA = holder.artists.map(function (x) { return x.toLowerCase(); }), haveS = holder.songs.map(songKeyOf);
+        var haveA = holder.artists.map(function (x) { return x.toLowerCase(); });
         var canTyped = !a.length && !t.length && !albums.length && typed.length >= 2 && holder.artists.length < MAX_ARTISTS && haveA.indexOf(typed.toLowerCase()) < 0;
-        msg.textContent = last.lookupUnavailable ? 'Online search is unavailable; showing matches from the room.' : '';
+        if (!lastInterim) msg.textContent = last.lookupUnavailable ? 'Online search is unavailable; showing matches from the room.' : '';
         if (!a.length && !t.length && !albums.length) {
+          if (lastInterim) return;
           msg.textContent += (msg.textContent ? ' ' : '') + 'Nothing in the room or online matches.';
           if (canTyped) msg.textContent += ' You can still add this name as an artist.';
         }
         if (canTyped) results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname', text: typed }), h('button', { class: 'btn small', type: 'button', id: 'gv-add-typed', text: 'Add artist', onclick: function () { addArtist(typed); } })]));
-        a.forEach(function (x) {
-          var on = haveA.indexOf(x.name.toLowerCase()) >= 0;
-          results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname', text: x.name }), h('span', { class: 'hint', text: sourceName(x) ? sourceName(x) + ' artist' : x.songs + (x.songs === 1 ? ' song here' : ' songs here') }),
-            h('button', { class: 'btn small', type: 'button', text: on ? 'Added' : 'Add artist', disabled: on || holder.artists.length >= MAX_ARTISTS ? 'disabled' : null, onclick: function () { addArtist(x.name); } })]));
-        });
-        t.forEach(function (x) {
-          var on = haveS.indexOf(songKeyOf(x)) >= 0;
-          results.appendChild(h('div', { class: 'rrow' }, [h('span', { class: 'rname' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist })]), sourceName(x) ? h('span', { class: 'hint', text: sourceName(x) + ' song' }) : null,
-            h('button', { class: 'btn small', type: 'button', text: on ? 'Added' : 'Add song', disabled: on || holder.songs.length >= MAX_SONGS ? 'disabled' : null, onclick: function () { addSong(x); } })]));
-        });
-        albums.forEach(function (x) {
-          var roomLeft = holder.songs.length < MAX_SONGS;
-          results.appendChild(h('div', { class: 'rrow' }, [
-            h('span', { class: 'rname' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist })]),
-            h('span', { class: 'hint', text: (/^dz:/.test(String(x.id)) ? 'Deezer' : 'MusicBrainz') + ' album' }),
-            h('button', { class: 'btn small', type: 'button', text: roomLeft ? 'Add album tracks' : 'Song limit reached', disabled: !roomLeft ? 'disabled' : null, onclick: function (event) { addAlbum(x, event.currentTarget); } }),
-          ]));
-        });
+        // Picks are mostly artists, so artists come first. The top result is highlighted: an artist named exactly what was typed
+        // leads the list; otherwise the best song leads the songs.
+        var top = last.top, topArtist = top && top.kind === 'artist' ? a.find(function (x) { return x.name === top.name; }) : null;
+        if (topArtist) results.appendChild(artistRow(topArtist, true));
+        a.forEach(function (x) { if (x !== topArtist) results.appendChild(artistRow(x, false)); });
+        t.forEach(function (x, i) { results.appendChild(songRow(x, !topArtist && i === 0)); });
+        if (!lastInterim) albums.forEach(function (x) { results.appendChild(albumRow(x)); });
       }
       function change() { showChosen(); draw(); if (onChange) onChange(); }
       function addArtist(name) { holder.artists = holder.artists.concat([name]).slice(0, MAX_ARTISTS); change(); }
