@@ -761,6 +761,9 @@ async function api(req, res, url) {
     //   POST /api/me/playlists         { name, songs } -> a new playlist
     //   GET|PUT|DELETE /api/me/playlists/:id   one playlist with its songs; PUT replaces its name and songs
     if (parts[1] === 'playlists') {
+      // The listener comes up before Neon so Render's health check can pass while a sleeping database wakes.
+      // Wait for migrations here; otherwise the first account-page request can race CREATE TABLE playlists.
+      if (USE_DB && !dbReady && !(await startDb())) return sendJson(res, 503, { error: 'Playlist storage is still starting. Please try again shortly.' });
       if (m !== 'GET' && !sameOrigin(req)) return sendJson(res, 403, { error: 'Cross-site request refused.' });
       if (parts.length === 2 && m === 'GET') return sendJson(res, 200, { playlists: await store.listPlaylists(user.id) });
       const id = parts[2];
