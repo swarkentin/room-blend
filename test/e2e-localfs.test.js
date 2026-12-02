@@ -82,6 +82,7 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     assert.ok(await host.locator('#loc-forget').count() === 1); ok('a remembered folder can be forgotten');
 
     const addGuest = async (name, genres) => {
+      await host.click('#tabbtn-guests');
       await host.locator('details:has(#add-form) > summary').click();
       await host.fill('#g-name', name);
       for (const g of genres) await host.click(`#picker [data-g="${g}"]`);
@@ -106,6 +107,7 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     // It must still resolve to the matching file in the host's scanned library.
     assert.strictEqual(await host.locator('details:has(#host-request-form)').count(), 0);
     assert.strictEqual(await host.locator('#host-request-form button[type=submit]').count(), 0);
+    await host.click('#tabbtn-queue');
     await host.fill('#host-request-title', 'Rock One');
     await host.click('#host-request-form .sr-manual');
     await host.fill('#host-request-artist', 'Band A');

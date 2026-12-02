@@ -149,6 +149,7 @@ const yt = http.createServer((req, res) => {
     assert.strictEqual(await host.isVisible('#yt-dock'), true); ok('the player dock is visible while it plays (YouTube requires that)');
 
     rateLimitVideoSearches = 1;
+    await host.click('#tabbtn-guests');
     const addDetails = host.locator('details:has(#add-form)');
     if (!(await addDetails.evaluate((el) => el.open))) await addDetails.locator('summary').click();
     await host.fill('#g-name', 'Maya'); await host.click('#picker [data-g="rock"]');

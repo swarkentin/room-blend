@@ -71,7 +71,7 @@ const inList = new Set(playlist.songs.map(key));
 // ---- mixed: the playlist joins the room's other music
 {
   const r = mk();
-  r.setHouse({ enabled: true, playlist, mode: 'always' });
+  r.setHouse({ enabled: true, playlist, mode: 'always', similar: true });
   assert.ok(r.catalog.tracks.length > 1000, 'the built-in songs are still there');
   assert.ok(playlist.songs.every((s) => r.catalog.tracks.some((t) => key(t) === key(s))));
   r.addGuest('Cy', ['rock'], { immediate: true });
@@ -85,7 +85,7 @@ const inList = new Set(playlist.songs.map(key));
 {
   const r = mk();
   const small = { name: 'Short list', songs: jazz.slice(0, 4) };
-  r.setHouse({ enabled: true, playlist: small, mode: 'always', genres: ['jazz'] });
+  r.setHouse({ enabled: true, playlist: small, mode: 'always', genres: ['jazz'], similar: true });
   r.addGuest('Di', ['jazz'], { immediate: true });
   for (let i = 0; i < 80; i++) r.advance();
   const listKeys = new Set(small.songs.map(key));
@@ -176,7 +176,7 @@ const inList = new Set(playlist.songs.map(key));
   r.setKnownOnly(true);
   assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title), ['Known Tune'], 'only the song with a video');
   assert.ok(r.hostView().knownOnly && r.hostView().songCount === 1);
-  r.setHouse({ playlist: { songs: [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'No Video', artist: 'Anyone' }] } });
+  r.setHouse({ similar: true, playlist: { songs: [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'No Video', artist: 'Anyone' }] } });
   assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title).sort(), ['Creep', 'Known Tune'], 'a pasted playlist song with its video plays; one without does not');
   assert.strictEqual(r.trackView(r.catalog.tracks.find((t) => t.title === 'Creep')).yt, 'XFkzRNyygfk', "the host's player is told the video");
   r.advance(); // the song already playing when the switch flipped is left to finish (or be skipped by the player)

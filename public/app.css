@@ -210,7 +210,12 @@ button { cursor: pointer; }
 .tv-cast { display: none; }
 body.tv-cast-mode { min-height: 100vh; overflow: hidden; padding: 0; background: #0b1019; color: #f3f6fb; }
 body.tv-cast-mode #app .wrap { max-width: none; min-height: 100vh; margin: 0; padding: 0; }
-body.tv-cast-mode #app .wrap > :not(.tv-cast) { display: none; }
+body.tv-cast-mode #app .wrap > :not(.tv-cast):not(.host) { display: none; }
+/* The host's YouTube player lives in the Now playing column and cannot be moved without reloading, so in TV view the column stays
+   (empty but for the player, which is pinned where the artwork goes) and everything else is hidden. */
+body.tv-cast-mode #app .wrap > .host { display: block; height: 0; overflow: visible; }
+body.tv-cast-mode .host > .host-main, body.tv-cast-mode .host-now > :not(.video-slot) { display: none; }
+body.tv-cast-mode .host-now { position: static; max-height: none; overflow: visible; }
 body.tv-cast-mode #app .tv-cast {
   --pad-x: 4.2vw; --pad-y: 4.4vh; --floor: clamp(120px, 16.5vh, 190px); --rail: clamp(250px, 23vw, 440px);
   position: relative; box-sizing: border-box; height: 100vh; display: grid; isolation: isolate; overflow: hidden;

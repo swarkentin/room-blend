@@ -97,7 +97,7 @@ const yt = http.createServer((req, res) => {
     ok("a song other rooms have confirmed is offered with its video, with no YouTube search");
 
     // ---- paste a YouTube playlist ----
-    await host.click('#house > summary'); await host.check('#house-use-playlist');
+    await host.click('#tabbtn-music'); await host.check('#house-use-playlist');
     await host.click('#playlists details.pl-yt > summary');
     await host.fill('#pl-yt-link', 'not a link'); await host.click('#pl-yt-import');
     await until(async () => /does not look like a YouTube playlist/.test(await host.textContent('#pl-yt-msg')), 4000, 'bad link refused');
@@ -112,8 +112,8 @@ const yt = http.createServer((req, res) => {
     ok('a pasted YouTube playlist is read with no key: songs named from their titles, the unavailable and non-songs left out');
 
     // ---- play it ----
-    await host.click('#house-save');
-    await until(async () => /^Saved\.$/.test((await host.textContent('#house-status')).trim()), 6000, 'saved');
+    // nothing to press: the imported songs save themselves, and "Play a playlist" is already chosen
+    await until(async () => /Saved/.test(await host.textContent('#pl-status')), 8000, 'saved');
     await until(async () => (await host.evaluate(() => window.__ytLog)).some((v) => ['plA0aaaaaaa', 'plB0bbbbbbb', 'plC0ccccccc'].includes(v)), 15000, 'a playlist video plays');
     const played = await host.evaluate(() => window.__ytLog);
     assert.ok(played.every((v) => /^(pl[ABC]0|kn0wn)/.test(v)), 'only known videos are loaded: ' + played.join(', '));

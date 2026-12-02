@@ -63,6 +63,43 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     await A.click('#keep-mount .keep-chip');
     await until(async () => (await A.getAttribute('#keep-mount .keep-chip', 'aria-pressed')) === 'true', 8000, 'kept again');
     ok('the toggle turns off and on again');
+    assert.ok(/Kept on your account until you let it go/.test(await text(A, '#keep-mount')), await text(A, '#keep-mount'));
+    ok('a kept room says it stays until the host lets it go');
+
+    // ---- Music tab, signed in: a library of playlists, and which one plays here ----
+    await A.click('#tabbtn-music');
+    await A.waitForSelector('#pl-new');
+    assert.ok(/Kept in your account/.test(await text(A, '#playlists .pl-where')));
+    await A.click('#pl-new');
+    await until(async () => /New playlist/.test(await text(A, '#pl-library')), 6000, 'a new playlist is listed');
+    await A.fill('#pl-name', 'Road trip');
+    await until(async () => /Road trip/.test(await text(A, '#pl-library')) && /Saved/.test(await text(A, '#pl-status')), 8000, 'renamed and saved');
+    const lib = await A.evaluate(async () => (await (await fetch('/api/me/playlists')).json()).playlists);
+    const road = lib.find((p) => p.name === 'Road trip'); assert.ok(road, JSON.stringify(lib));
+    ok('a signed-in host makes a playlist in the Music tab; its name saves to the account as it is typed');
+    // a second one, with songs (put straight into the account), then play it here
+    const made = await A.evaluate(async () => (await (await fetch('/api/me/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Sunday brunch', songs: [{ title: 'So What', artist: 'Miles Davis' }, { title: 'Take Five', artist: 'Dave Brubeck' }] }) })).json()).playlist);
+    await A.reload(); await A.waitForSelector('#pl-library .pl-item');
+    await until(async () => /Sunday brunch/.test(await text(A, '#pl-library')), 6000, 'listed after reload');
+    await A.locator('#pl-library .pl-item', { hasText: 'Sunday brunch' }).click();
+    await until(async () => (await A.locator('#pl-songs li').count()) === 2, 6000, 'opened');
+    assert.ok(await A.isVisible('#pl-play'), 'a playlist not playing here can be played here');
+    await A.click('#pl-play');
+    await until(async () => await A.isVisible('#pl-playing'), 6000, 'marked as playing here');
+    assert.ok(await A.isChecked('#house-use-playlist'));
+    await until(async () => /plays only “Sunday brunch” \(2 songs\)/.test(await text(A, '#house-now')), 6000, 'the sentence');
+    const hv = await A.evaluate(async (c) => (await (await fetch('/api/rooms/' + c + '/host/house', { headers: window.RoomBlendHost.headers })).json()).house, code);
+    assert.ok(hv.enabled && hv.use === 'playlist' && hv.playlist.id === made.id, JSON.stringify({ enabled: hv.enabled, use: hv.use, id: hv.playlist && hv.playlist.id }));
+    assert.ok(/Sunday brunch[\s\S]*2 songs · playing here/.test(await text(A, '#pl-library')));
+    ok('"Play in this room" switches the room to that playlist, and the list shows which one plays here');
+    // editing the playing one updates the account and the room
+    await A.getByRole('button', { name: 'Remove Take Five' }).click();
+    await until(async () => /Saved/.test(await text(A, '#pl-status')), 8000, 'saved');
+    await until(async () => (await A.evaluate(async (c) => (await (await fetch('/api/rooms/' + c + '/host/house', { headers: window.RoomBlendHost.headers })).json()).house.playlist.songs.length, code)) === 1, 6000, 'room updated');
+    const acct = await A.evaluate(async (id) => (await (await fetch('/api/me/playlists/' + id)).json()).playlist, made.id);
+    assert.strictEqual(acct.songs.length, 1);
+    ok('editing the playlist that is playing saves it to the account and to the room');
+    await A.click('#tabbtn-queue');
 
     // ---- device B: signed out, sign in, find the room under My rooms, open it ----
     const B = await device();

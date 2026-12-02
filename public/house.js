@@ -174,8 +174,8 @@
     function settingsBody() {
       var c = use(), b = { use: c === 'off' ? undefined : c, genres: u.picked.slice(), artists: u.artists.slice(), mode: mode.value, skip: u.skip.slice(), similar: similar.checked };
       if (c === 'off') b.enabled = false;
-      else if (c === 'playlist') { b.enabled = true; b.playlistOn = true; b.only = !similar.checked; }
-      else { b.enabled = true; b.playlistOn = false; b.only = false; }
+      else if (c === 'playlist') { b.enabled = true; b.playlistOn = true; }
+      else { b.enabled = true; b.playlistOn = false; }
       return b;
     }
     function changed() {
