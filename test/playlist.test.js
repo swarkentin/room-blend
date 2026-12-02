@@ -103,13 +103,13 @@ const inList = new Set(playlist.songs.map(key));
 {
   const r = mk();
   r.setHouse({ enabled: true, only: true, playlist: { songs: [{ title: 'Unknown One', artist: 'Mystery Band' }, { title: 'Unknown Two', artist: 'Mystery Band' }, { title: 'Tagged', artist: 'Known', genres: ['blues'] }] } });
-  assert.deepStrictEqual(r.untaggedPlaylistArtists(), ['Mystery Band']);
+  assert.deepStrictEqual(r.untaggedPlaylistArtists(), ['Mystery Band', 'Known'], 'every artist is looked up, tagged songs too');
   assert.ok(r.catalog.tracks.find((t) => t.title === 'Unknown One').genres.length === 0);
   assert.strictEqual(r.setArtistTags('Mystery Band', ['metal', 'nonsense', 'rock']), true);
   assert.strictEqual(r.setArtistTags('Mystery Band', ['metal', 'rock']), false, 'no change, no rebuild');
   r.rebuildCatalog();
   assert.deepStrictEqual(r.catalog.tracks.find((t) => t.title === 'Unknown One').genres, ['metal', 'rock']);
-  assert.deepStrictEqual(r.untaggedPlaylistArtists(), []);
+  assert.deepStrictEqual(r.untaggedPlaylistArtists(), ['Known'], 'only the artist not looked up yet is left');
   ok('playlist songs without genres take their artist\'s genres once the server has looked them up');
 
   const t = mk(); assert.strictEqual(t.restoreSnapshot(JSON.parse(JSON.stringify(r.snapshot()))), true);
@@ -202,6 +202,25 @@ const inList = new Set(playlist.songs.map(key));
   assert.deepStrictEqual(r.hostView().house.found.sort(), ['jazz', 'metal']);
   assert.strictEqual(r.hostView().house.kind, 'similar');
   ok('"Play a playlist" with similar songs: the playlist\'s genres steer the rest, minus any the host drops, and it stays with guests');
+}
+
+// ---- a stale genre saved on a playlist song ("Tool" as classical) gives way to the artist's looked-up genres ----
+{
+  const r = mk();
+  const tool = { name: 'Heavy', songs: [{ title: 'Sober', artist: 'TOOL', genres: ['classical'] }, { title: 'Forty Six & 2', artist: 'TOOL', genres: ['classical'] }] };
+  r.setHouse({ enabled: true, use: 'playlist', playlist: tool, similar: true });
+  assert.deepStrictEqual(r.untaggedPlaylistArtists(), ['TOOL'], 'the artist is looked up even though its songs came with a genre');
+  assert.deepStrictEqual(r.playlistGenres(), ['classical']);
+  r.setArtistTags('TOOL', ['metal', 'rock']); r.rebuildCatalog();
+  assert.deepStrictEqual(r.playlistGenres().sort(), ['metal', 'rock'], 'the looked-up genres replace the saved guess: ' + r.playlistGenres());
+  assert.ok(r.catalog.tracks.filter((t) => t.artist === 'TOOL').every((t) => !t.genres.includes('classical')));
+  // a room saved before the lookup fix forgets what it learned, and looks its artists up again
+  const old = r.snapshot(); old.artistTagsV = 1;
+  const back = mk(); back.restoreSnapshot(old);
+  assert.strictEqual(back.artistTags.size, 0, 'old learned genres are dropped');
+  const fresh = mk(); fresh.restoreSnapshot(r.snapshot());
+  assert.deepStrictEqual(fresh.artistTags.get('tool'), ['metal', 'rock'], 'current ones are kept');
+  ok('a stale genre saved on playlist songs (Tool as classical) gives way to the artist\'s looked-up genres, and old learned genres are relearned');
 }
 
 // ---- "Our playlist": the house's genres and artists do not apply ----

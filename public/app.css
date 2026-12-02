@@ -1179,3 +1179,13 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .now-next[hidden] { display: none; }
 .now-next p { margin: 0; font-size: 15px; line-height: 1.45; }
 .now-next .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* Tabs that look like tabs: filled, attached to a line, the open one dark. No scrollbar: on a narrow screen they scroll sideways
+   by touch or trackpad, with the bar hidden; the open tab's mark is drawn inside it, so nothing pokes out to make one. */
+.host-tabs { gap: 6px; border-bottom: 2px solid var(--ink); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; padding: 0; }
+.host-tabs::-webkit-scrollbar { display: none; }
+.host-tabs [role="tab"] { margin: 0; border: 1px solid var(--line); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--soft); color: var(--muted); padding: 9px 18px; font-size: 15px; }
+.host-tabs [role="tab"]:hover { color: var(--ink); background: var(--surface); }
+.host-tabs [role="tab"][aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.host-tabs [role="tab"]:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
+.host-tabs [role="tab"][aria-selected="true"]:focus-visible { outline-color: var(--bg); }
+.host-tabs [role="tab"][aria-selected="true"] .tab-count { background: var(--bg); color: var(--ink); }
