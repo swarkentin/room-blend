@@ -19,6 +19,27 @@
   }
   function $(id) { return document.getElementById(id); }
 
+  // Keeps the display from sleeping while a big-screen view is up (Screen Wake Lock API; Chrome, Edge, Safari 16.4+).
+  // The browser drops the lock whenever the tab is hidden or minimised, so it is taken again when the tab comes back.
+  // Browsers without the API, or a page not served over HTTPS/localhost, simply keep their normal sleep behaviour.
+  function screenWake() {
+    var want = false, lock = null, asking = false;
+    async function take() {
+      if (!want || lock || asking || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+      asking = true;
+      try {
+        var l = await navigator.wakeLock.request('screen');
+        l.addEventListener('release', function () { if (lock === l) lock = null; });
+        lock = l;
+        if (!want) release();
+      } catch (e) { /* refused (battery saver, policy): nothing more to do */ }
+      asking = false;
+    }
+    function release() { var l = lock; lock = null; if (l) l.release().catch(function () {}); }
+    document.addEventListener('visibilitychange', take);
+    return { set: function (on) { want = !!on; if (want) take(); else release(); } };
+  }
+
   // Song autocomplete is deliberately advisory: a guest can always submit the text they typed.
   // One search box: type a song, an artist or both ("creep radiohead"), choose a result, and the request is sent. The artist field
   // stays hidden unless the person chooses to enter a song search cannot find ("Can't find it?"), or presses Enter with no match.
@@ -763,8 +784,10 @@
     // A plain dark-on-light code scans best from across a room, whatever the background is doing.
     try { $('tv-cast-qr').innerHTML = $('tv-cast-idle-qr').innerHTML = window.QR.svg(joinUrl, { ecc: 'M', dark: '#0b1019', light: '#ffffff', label: 'QR code to join room ' + code }); } catch (e) { $('tv-cast-qr').hidden = true; }
     $('tv-cast-url').textContent = joinUrl.replace(/^https?:\/\//, '');
+    var castWake = screenWake();
     function setTvMode(on) {
       document.body.classList.toggle('tv-cast-mode', on);
+      castWake.set(on);
       if (!on) document.body.classList.remove('tv-cast-playing');
       tvCastView.hidden = !on;
       if (on) { castAvatars.layout(); castBackdrop.start(); fitCastTitle(); placeCastVideo(); wakeCastControls(); } else castBackdrop.stop();
@@ -1972,6 +1995,7 @@
   function screenView(code) {
     var joinUrl = (C.publicUrl || location.origin) + '/' + code;
     document.body.classList.add('tv-body');
+    screenWake().set(true);
     app.replaceChildren(h('div', { class: 'tv' }, [
       h('div', { class: 'tv-join' }, [
         h('div', { id: 'tv-qr', role: 'img', 'aria-label': 'QR code to join' }),
