@@ -42,7 +42,7 @@ function sse(path) {
 
   // genre map
   assert.strictEqual(GenreMap.classify('indie rock'), 'indie');
-  assert.strictEqual(GenreMap.classify('modern country rock'), 'country');
+  assert.strictEqual(GenreMap.classify('modern country rock'), 'country pop');
   assert.ok(GenreMap.fromArtists([['trap', 'rap'], ['hip hop'], ['southern hip hop']], 4).includes('hip hop'));
   assert.ok(GenreMap.fromArtists([['zzzz unknown']], 4).length === 0);
   assert.ok(GenreMap.fromArtists([['blues rock', 'classic rock'], ['blues'], ['rock']], 4).every((g) => GENRES.includes(g)));

@@ -75,6 +75,8 @@ interface BuildOptions {
   repeatAfter?: number;
   lastPrimary?: string;
   prevPrimary?: string;
+  /** Main genres of the last few songs, oldest first. */
+  recentPrimaries?: string[];
   seed?: number;
 }
 

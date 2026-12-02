@@ -13,13 +13,15 @@ const add = (r, name, genres) => { const g = r.addGuest(name, genres, { immediat
 const songs = (prefix, count, tags, idPrefix = 'svc:') => Array.from({ length: count }, (_, i) => ({ title: prefix + ' Song ' + i, artist: prefix + ' Artist ' + (i % 15), genres: tags, id: idPrefix + prefix.replace(/\W/g, '') + i }));
 
 // ---- compound genre names ----
-assert.deepStrictEqual(GM.classifyAll('blues rock'), ['blues', 'rock']);
+assert.deepStrictEqual(GM.classifyAll('blues rock'), ['blues rock']);
+assert.deepStrictEqual(P.tagsFor('blues rock'), ['blues rock', 'blues', 'rock']);
 assert.deepStrictEqual(GM.classifyAll('classic rock'), ['classic rock']);
 assert.deepStrictEqual(GM.classifyAll('lo-fi hip hop'), ['lo-fi', 'hip hop']);
-assert.deepStrictEqual(GM.classifyAll('country pop'), ['country', 'pop']);
-ok('a compound name such as "blues rock" stands for both genres; "classic rock" stays one');
+assert.deepStrictEqual(GM.classifyAll('country pop'), ['country pop']);
+assert.deepStrictEqual(P.tagsFor('country pop'), ['country pop', 'country', 'pop']);
+ok('a compound search such as "blues rock" is tagged with its own genre and both genres it names; "classic rock" stays one');
 for (const g of E.GENRES) assert.strictEqual(P.tagsFor(P.MAIN[g])[0], g, g + ' main name tags as itself');
-ok('every one of the 62 genres has a search name that tags as itself');
+ok('every one of the ' + E.GENRES.length + ' genres has a search name that tags as itself');
 assert.ok(P.BRIDGES.every((b) => P.tagsFor(b).length >= 2)); ok('every compound search name names two genres');
 for (const [name, want] of [['anime soundtrack', ['soundtrack', 'j-pop']], ['orchestral soundtrack', ['soundtrack', 'classical']], ['bollywood pop', ['bollywood', 'pop']], ['desi hip hop', ['bollywood', 'hip hop']], ['japanese rock', ['j-pop', 'rock']], ['brazilian jazz', ['brazilian', 'jazz']], ['brazilian funk', ['brazilian', 'funk']]]) assert.deepStrictEqual(GM.classifyAll(name), want, name);
 assert.strictEqual(P.MAIN.brazilian, 'mpb'); assert.ok(P.queries('soundtrack', 3, ['classical'])[1].q === 'orchestral soundtrack' && P.queries('j-pop', 2).length === 2);
@@ -50,7 +52,8 @@ ok('a genre is searched by its own name, then compound names; those shared with 
 // ---- aliases must request every genre they represent ----
 {
   const r = mk(); add(r, 'Ana', ['phonk', '90s', 'techno', 'metal']);
-  assert.deepStrictEqual(r.wantGenres(), ['trap', 'hip hop', 'alternative', 'grunge', 'pop', 'r&b', 'dance pop', 'techno', 'metal']);
+  const every = [...new Set(['phonk', '90s', 'techno', 'metal'].flatMap((p) => E.expandPick(p)))];
+  assert.ok(every.length > 6); assert.deepStrictEqual(r.wantGenres(), every);
   ok('provider requests every canonical genre represented by a guest\'s picks');
 }
 
