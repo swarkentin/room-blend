@@ -51,7 +51,8 @@ ok('every genre has a sound profile (energy, electronic, decade, danceability)')
 
 const co = {};
 for (const t of tracks) for (let i = 0; i < t.genres.length; i++) for (let j = i + 1; j < t.genres.length; j++) { const k = key(t.genres[i], t.genres[j]); co[k] = (co[k] || 0) + 1; }
-const unlinked = Object.entries(co).filter(([k, c]) => c >= 30 && E.sim(...k.split('|')) === 0);
+// Holidays are left out: they have no links on purpose (a Christmas fan wants Christmas songs, not crooner jazz in general).
+const unlinked = Object.entries(co).filter(([k, c]) => c >= 30 && E.sim(...k.split('|')) === 0 && !k.split('|').some((g) => E.HOLIDAYS.includes(g)));
 assert.deepStrictEqual(unlinked, [], 'genre pairs that 30 or more songs are tagged with, but the graph treats as unrelated: ' + unlinked.map(([k, c]) => k + ' (' + c + ')').join(', '));
 ok('every pair of genres that 30 or more catalogue songs cross has a link in the graph');
 

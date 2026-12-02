@@ -864,10 +864,13 @@
       var idle = !track;
       $('tv-cast-idle-qr').hidden = !idle;
       tvCastView.classList.toggle('is-idle', idle);
-      var P = CS ? CS.palette(track || { id: 'idle:' + code }) : null;
+      var P = CS ? CS.palette(track || { id: 'idle:' + code }) : null, holiday = CS && track ? CS.holidayOf(track) : '';
       if (key === castCoverKey && (!url || cover.getAttribute('src') === url)) return;
       castCoverKey = key;
-      if (P) { setCastColours(P); castBackdrop.setTrack(key, P); }
+      // A holiday song dresses the whole screen for the holiday: its own scenes, colours and a touch of trim (app.css).
+      tvCastView.classList.toggle('is-christmas', holiday === 'christmas');
+      tvCastView.classList.toggle('is-halloween', holiday === 'halloween');
+      if (P) { setCastColours(P); castBackdrop.setTrack(key, P, holiday); }
       cover.hidden = sleeve.hidden = blur.hidden = true;
       if (idle) return;
       if (url) {
@@ -875,7 +878,7 @@
         cover.onerror = function () { if (castCoverKey === key) { cover.hidden = blur.hidden = true; drawSleeve(); } };
         cover.src = url; blur.src = url; blur.hidden = false;
         // Colours from the artwork, when its host lets the page read the pixels (a separate request, so a refusal never hides the cover).
-        if (CS) {
+        if (CS && !holiday) {   // holiday colours stay, whatever the cover looks like
           var probe = new Image(); probe.crossOrigin = 'anonymous';
           probe.onload = function () { var fromArt = castCoverKey === key && CS.fromImage(probe); if (fromArt) { setCastColours(fromArt); castBackdrop.setPalette(fromArt); } };
           probe.src = url;

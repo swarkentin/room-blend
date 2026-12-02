@@ -163,4 +163,31 @@ ok('rooms of three, mood picks and part-overlapping pairs keep every guest above
   ok('when a country fan joins a rock + blues room, country-leaning songs go from ' + countryish(before) + ' to ' + countryish(after) + ' of 15');
 }
 
+// ---------- holidays ----------
+// A holiday fan and a fan of another style should share holiday songs in that style (Christmas metal, Christmas jazz), and the
+// room must never call a non-holiday song a blend: a Christmas fan wants Christmas songs, not Christian rock or crooners in general.
+const HOL = 20;
+const holidayNight = (h, g) => {
+  const hist = night([[[[h], [g]], HOL]]);
+  return { hist, hol: hist.filter((x) => x.track.genres.includes(h)).length, both: hist.filter((x) => x.track.genres.includes(h) && x.fits.every((f) => f.fit >= 0.6)).length, leak: hist.filter((x) => x.mode === 'blend' && !x.track.genres.includes(h)).length };
+};
+// [holiday, style, least songs of 20 that are holiday songs suiting both guests]
+const HOLIDAY_SHARED = [['christmas', 'metal', 7], ['christmas', 'jazz', 15], ['christmas', 'soul', 15], ['christmas', 'rock', 14], ['christmas', 'country', 10],
+  ['christmas', 'punk', 5], ['christmas', 'indie', 6], ['christmas', 'hip hop', 3], ['christmas', 'k-pop', 3], ['christmas', 'classical', 3],
+  ['halloween', 'metal', 7], ['halloween', 'classical', 10]];
+for (const [h, g, least] of HOLIDAY_SHARED) {
+  const r = holidayNight(h, g);
+  assert.ok(r.both >= least, h + ' + ' + g + ': ' + r.both + ' shared holiday songs, expected at least ' + least);
+  assert.strictEqual(r.leak, 0, h + ' + ' + g + ': a non-holiday song was played as a blend');
+  assert.ok(r.hol >= HOL / 2 - 1, h + ' + ' + g + ': the holiday fan heard only ' + r.hol + ' holiday songs');
+  assert.ok(fitOf(r.hist, 1) >= 0.6, h + ' + ' + g + ': the ' + g + ' fan averages ' + fitOf(r.hist, 1).toFixed(2));
+}
+ok(HOLIDAY_SHARED.length + ' holiday rooms share holiday songs in the other guest\'s style (Christmas metal, Christmas jazz, Halloween classical ...)');
+// Where hardly any holiday songs exist in a style, the room takes even turns instead of pretending.
+for (const [h, g] of [['christmas', 'edm'], ['christmas', 'reggae'], ['halloween', 'hip hop']]) {
+  const r = holidayNight(h, g);
+  assert.ok(r.hol >= HOL / 2 - 2 && r.hol <= HOL / 2 + 2 && r.leak === 0, h + ' + ' + g + ': ' + r.hol + ' holiday songs of ' + HOL);
+}
+ok('a holiday fan and a fan of a style with few holiday songs (EDM, reggae, hip hop at Halloween) take even turns');
+
 console.log(n + ' checks passed');

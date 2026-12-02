@@ -239,6 +239,10 @@ body.tv-cast-mode #app .tv-cast {
 
 .tv-cast-main { grid-area: main; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 3.2vw; min-height: 0; }
 .tv-cast-art { --art: min(27vw, calc(100vh - var(--floor) - var(--pad-y) - 13vh)); position: relative; width: var(--art); aspect-ratio: 1; overflow: hidden; border-radius: clamp(10px, 1.2vw, 24px); background: color-mix(in srgb, var(--cast-b) 30%, #0b1019); box-shadow: 0 3vh 9vh rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.08); }
+/* Holiday songs: the scene carries the season, so the album's blur steps back, and the artwork gets a holiday glow. */
+.tv-cast.is-christmas .tv-cast-blur, .tv-cast.is-halloween .tv-cast-blur { opacity: .12; }
+.tv-cast.is-christmas .tv-cast-art { box-shadow: 0 3vh 9vh rgba(0,0,0,.55), 0 0 0 2px color-mix(in srgb, var(--cast-c) 70%, transparent), 0 0 7vh color-mix(in srgb, var(--cast-a) 35%, transparent); }
+.tv-cast.is-halloween .tv-cast-art { box-shadow: 0 3vh 9vh rgba(0,0,0,.6), 0 0 0 2px color-mix(in srgb, var(--cast-a) 70%, transparent), 0 0 7vh color-mix(in srgb, var(--cast-c) 30%, transparent); }
 .tv-cast-cover, .tv-cast-sleeve { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .tv-cast-cover[hidden], .tv-cast-sleeve[hidden], .tv-cast-idle-qr[hidden], .tv-cast-blur[hidden] { display: none; }
 .tv-cast-idle-qr { position: absolute; inset: 0; display: grid; place-items: center; padding: 7%; background: #fff; }

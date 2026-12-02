@@ -23,7 +23,7 @@ On the TV / cast view every listener is a pixel-art character standing along the
 
 Guests dress their character on their phone (**Your character on the TV**). Everyone starts with every skin tone, 14 hairstyles and everyday clothes. More unlocks the longer they stay: at 10, 30 and 60 minutes and 2 hours, plus a duel medal and champion belt for winning duels, and a microphone and band tee when one of their requests plays. The TV shows an **Unlocked** badge over their head when they earn something. Signed-in guests keep their unlocks in every room, on any device (see [docs/ACCOUNTS.md](docs/ACCOUNTS.md)).
 
-The TV background changes with every song: one of a dozen animated scenes, coloured from the album art or the genres. Songs without artwork get a generated sleeve.
+The TV background changes with every song: one of a dozen animated scenes, coloured from the album art or the genres. Songs without artwork get a generated sleeve. Holiday songs dress the screen for the season: snowfall, strings of lights and a tree of lights in Christmas colours, or a moon with bats, floating jack-o'-lanterns and a spider's web for Halloween.
 
 ### The host screen
 
