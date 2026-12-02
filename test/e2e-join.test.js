@@ -32,6 +32,17 @@ const decodeQr = (file) => execFileSync('python3', ['-c', [
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, DATA_DIR: tmp }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch(); const errors = [];
+  // Decodes the QR code a page is showing. The element's own SVG is redrawn on a blank page at a whole number of pixels per module,
+  // so the result depends only on the code itself. Screenshots of the code in place (76px for 37 modules, at a fractional position,
+  // taken while the page may still be changing) failed to decode now and then, so the test checks visibility and content separately.
+  const qrOf = async (pg, sel) => {
+    const svg = await pg.locator(sel + ' svg').evaluate((e) => e.outerHTML);
+    const n = Number((/viewBox="0 0 (\d+)/.exec(svg) || [])[1]); assert.ok(n >= 21, sel + ' holds a QR code SVG');
+    const px = n * 8, shot = await browser.newPage({ viewport: { width: px + 80, height: px + 80 } });
+    await shot.setContent(`<body style="margin:0;padding:40px;background:#fff"><div style="width:${px}px;height:${px}px">${svg}</div><style>svg{width:100%;height:100%;display:block}</style></body>`);
+    const file = path.join(tmp, sel.replace(/\W/g, '') + '.png'); await shot.screenshot({ path: file }); await shot.close();
+    return decodeQr(file);
+  };
   const page = async (vp) => { const c = await browser.newContext({ viewport: vp || { width: 420, height: 850 } }); const p = await c.newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load resource/.test(m.text())) errors.push(m.text()); }); await p.route(/^https:\/\//, (r) => r.abort()); return p; };
   try {
     // ---- host ----
@@ -49,17 +60,15 @@ const decodeQr = (file) => execFileSync('python3', ['-c', [
     assert.strictEqual((await host.textContent('#tv-cast-room')).trim(), 'Friday Night');
     assert.ok(await host.locator('#tv-cast-view').isVisible());
     ok('TV / cast view presents the room in the host tab');
-    // QR decoded is coming back blank here, but works in actual manual test. FIXME.
-    // const castQr = path.join(tmp, 'cast-qr.png'); await host.locator('#tv-cast-qr').screenshot({ path: castQr });
-    // const castDecoded = decodeQr(castQr);
-    // assert.strictEqual(castDecoded, `${APP}/${code}`); ok('TV / cast view shows a scannable join QR code');
+    assert.ok(await host.locator('#tv-cast-qr svg').isVisible());
+    assert.strictEqual(await qrOf(host, '#tv-cast-qr'), `${APP}/${code}`); ok('TV / cast view shows a QR code for the short join link');
     await host.click('#tv-cast-exit');
     assert.ok(!(await host.locator('body').evaluate((e) => e.classList.contains('tv-cast-mode'))));
     assert.match(host.url(), /\/host\/[A-Z0-9]{5}$/); ok('exiting TV view returns to the host controls without navigating away');
 
     // ---- the QR code on screen really decodes to the short join link ----
-    const qrPng = path.join(tmp, 'qr.png'); await host.locator('#qr').screenshot({ path: qrPng });
-    const decoded = decodeQr(qrPng);
+    assert.ok(await host.locator('#qr svg').isVisible());
+    const decoded = await qrOf(host, '#qr');
     assert.strictEqual(decoded, `${APP}/${code}`); ok('the QR code on the host screen decodes to the short link: ' + decoded);
     assert.ok((await host.textContent('#jl')).endsWith('/' + code)); ok('the link shown is the short one');
 
@@ -94,8 +103,8 @@ const decodeQr = (file) => execFileSync('python3', ['-c', [
     const tvText = await tv.textContent('.tv'); assert.ok(tvText.includes(code) && /person|people/.test(tvText)); ok('the TV screen shows the code, headcount and now playing: ' + (await tv.textContent('#tv-title')));
     await tv.waitForFunction(() => { const qr = document.querySelector('#tv-qr svg'); return qr && qr.getBoundingClientRect().width >= 200 && qr.querySelector('path') && qr.querySelector('path').getAttribute('d').length > 0; });
     assert.strictEqual(await tv.textContent('.tv-url'), `${APP.split('://')[1]}/${code}`);
-    assert.ok(await tv.locator('#tv-qr svg path').count());
-    ok('the TV screen displays the matching join URL and a generated QR code');
+    assert.strictEqual(await qrOf(tv, '#tv-qr'), `${APP}/${code}`);
+    ok('the TV screen displays the matching join URL and a QR code for it');
     assert.ok(!tvText.includes('rock')); ok('the TV shows nothing about individual guests');
 
     // ---- turning discovery off ----
