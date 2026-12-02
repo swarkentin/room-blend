@@ -583,8 +583,6 @@
         '<a class="btn small" id="jtv" target="_blank" rel="noopener" title="Open a separate join-code display without music playback">QR screen</a>' +
         '<button class="btn small" id="tv-mode" type="button" aria-pressed="false">TV / cast view</button></div></div></div>' +
       '</header>' +
-      '<div id="onboard-mount"></div>' +
-      '<div id="sp-top"></div>' +
       '<main class="host">' +
         '<aside class="host-now" aria-label="Now playing">' +
           '<div class="now" id="now"><div class="now-head"><span class="label">Now playing</span><span id="mode-badge" class="badge"><i></i><span id="mode-text">Waiting for guests</span></span></div>' +
@@ -592,7 +590,7 @@
           '<div class="tags" id="now-genres"></div><p class="why" id="now-why"></p><div class="fits" id="now-fits"></div><p class="why" id="now-votes" style="margin:10px 0 0"></p>' +
           '<div class="controls" style="margin-top:16px"><button class="btn primary" type="button" id="btn-next">Next song</button>' +
           '<button class="btn" type="button" id="btn-pause" hidden>Pause</button></div>' +
-          '<p class="now-house" id="now-house"></p><div class="host-media" id="host-media" hidden><label class="sr" for="host-seek">Seek through the current song</label><input id="host-seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Seek through the current song"><div class="media-times"><span id="host-time">0:00</span><span id="host-duration">--:--</span></div></div></div>' +
+          '<p class="now-house" id="now-house"></p><div class="now-next" id="now-next" hidden></div><div class="host-media" id="host-media" hidden><label class="sr" for="host-seek">Seek through the current song</label><input id="host-seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Seek through the current song"><div class="media-times"><span id="host-time">0:00</span><span id="host-duration">--:--</span></div></div></div>' +
           '<div id="video-slot" class="video-slot"></div>' +
         '</aside>' +
         '<div class="host-main">' +
@@ -1020,7 +1018,8 @@
       clearLibrary: function () { return http('DELETE', '/api/rooms/' + code + '/host/library', null, H); },
       changed: function () { S.playing = null; maybePlay(); maybeExtras(); },
     };
-    S.prov = Pv.get(lsGet('rb-source') || 'spotify');
+    // A new host starts on YouTube: it needs no account and no setup (one press of Start, because browsers only play sound after a click).
+    S.prov = Pv.get(lsGet('rb-source') || 'youtube');
 
     function choose(id) {
       var prev = S.prov, next = Pv.get(id);
@@ -1032,6 +1031,41 @@
       if (next.kind !== 'library' && S.st && S.st.source && S.st.source.kind === 'library') ctx.clearLibrary();
       if (next.kind === 'library' && next.activate) next.activate(ctx);
       renderSource();
+    }
+
+    // The next thing the host needs to do, shown in the Now playing card until music plays: start or set up the music source,
+    // then invite friends (or give the room house music). Nothing shows once the room is under way.
+    var nextSig = '';
+    function renderNext(st) {
+      var box = $('now-next'); if (!box || !S.prov) return;
+      var P = S.prov, ready = !!(P.ready() || (P.kind === 'manual' && !!lsGet('rb-source')));
+      var house = st.house || {}, guests = (st.guests || []).length, hasHouse = !!house.enabled;
+      // A source that needs only one press (start YouTube; reopen the music folder after a reload) offers that press here.
+      var one = !ready ? ['yt-start', 'loc-reopen'].map(function (id) { return document.getElementById(id); }).filter(Boolean)[0] : null;
+      var step = !ready ? (one ? 'start' : 'setup') : !guests && !hasHouse ? 'invite' : '';
+      var sig = step + '|' + P.name + '|' + (one ? one.id + one.textContent + one.disabled : '');
+      if (sig === nextSig) return; nextSig = sig;
+      box.replaceChildren(); box.hidden = !step;
+      function openSource() {
+        if (window.RoomBlendTabs) window.RoomBlendTabs.show('music');
+        var d = document.querySelector('#sp details.source-settings'); if (d) { d.open = true; d.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+      }
+      if (step === 'start') {
+        var said = one.id === 'yt-start' ? P.name + ' is ready, no setup needed. Start it to play music in this tab.' : 'Your browser needs one click to open the music folder again.';
+        box.append(h('p', { text: said }), h('div', { class: 'row' }, [
+          h('button', { class: 'btn primary', type: 'button', id: 'next-start', text: one.disabled ? 'Starting…' : one.textContent, onclick: function () { var b = document.getElementById(one.id); if (b) b.click(); } }),
+          h('button', { class: 'btn small', type: 'button', id: 'next-source', text: 'Use another source', onclick: openSource }),
+        ]));
+      } else if (step === 'setup') {
+        box.append(h('p', { text: P.name + ' needs setting up before music can play here.' }), h('div', { class: 'row' }, [
+          h('button', { class: 'btn primary', type: 'button', id: 'next-source', text: 'Set up the music', onclick: openSource }),
+        ]));
+      } else if (step === 'invite') {
+        box.append(h('p', { text: 'Invite friends: they scan the code at the top or open the link, then pick what they like. Or start the music now with a playlist.' }), h('div', { class: 'row' }, [
+          h('button', { class: 'btn primary', type: 'button', id: 'next-invite', text: 'Copy invite link', onclick: function () { var c = $('jc'); if (c) c.click(); } }),
+          h('button', { class: 'btn small', type: 'button', id: 'next-house', text: 'Play a playlist', onclick: function () { if (window.RoomBlendTabs) window.RoomBlendTabs.show('music'); var d = $('house'); if (d) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); } }),
+        ]));
+      }
     }
 
     function renderSource() {
@@ -1053,9 +1087,10 @@
       ]));
       settings.appendChild(picker); settings.appendChild(body);
       box.replaceChildren.apply(box, [settings].concat(S.status ? [h('p', { class: 'hint', role: 'status', id: 'sp-status', text: S.status })] : []));
-      // Setup that is still needed sits above everything; a working source lives in the Music tab.
-      var home = $(sourceReady ? 'sp-music' : 'sp-top');
+      // The source lives in the Music tab; what still needs doing shows as the next step in the Now playing card.
+      var home = $('sp-music');
       if (home && box.parentNode !== home) home.appendChild(box);
+      if (S.st) renderNext(S.st);
       $('btn-pause').hidden = !P.ready();
     }
 
@@ -1253,7 +1288,7 @@
         $('btn-pause').textContent = S.paused ? 'Resume' : 'Pause';
       }
       if (window.RoomBlendHouse) window.RoomBlendHouse.update(st);
-      if (window.RoomBlendOnboard && S.prov) window.RoomBlendOnboard.update(st, { sourceReady: !!(S.prov.ready() || (S.prov.kind === 'manual' && !!lsGet('rb-source'))), sourceName: S.prov.name });
+      renderNext(st);
       refreshIfSafe();
       saveSnap(code, st);
       scheduleRoomSnapshot(st.version);

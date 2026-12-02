@@ -75,19 +75,19 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     assert.ok(await p.locator('#join-form #join-code').isVisible()); ok('the demo links back, and joining with a code still works on the landing page');
 
     await p.click('#start-room'); await p.waitForURL(/\/host\/[A-Z0-9]{5}$/);
-    await p.waitForSelector('.onboard');
-    const steps = await p.locator('.onboard-steps li').count(); assert.strictEqual(steps, 3);
-    assert.ok(await p.locator('.onboard-steps li.next').count() === 1 && /Choose the music/.test(await p.textContent('.onboard-steps li.next')));
-    ok('a new host page opens with a three-step checklist, with the next step highlighted');
+    await p.waitForSelector('#now-next:not([hidden])');
+    assert.ok(/YouTube is ready, no setup needed/.test(await p.textContent('#now-next')), await p.textContent('#now-next'));
+    assert.ok(await p.isVisible('#next-start'), 'the next step is one press: Start the music');
+    assert.strictEqual(await p.locator('.onboard, #sp-top').count(), 0, 'no setup cards above the host screen');
+    assert.strictEqual(await p.isVisible('#sp'), false, 'the music source waits in the Music tab');
+    const tabsTop = await p.evaluate(() => document.querySelector('.host-tabs').getBoundingClientRect().top);
+    assert.ok(tabsTop < 260, 'the tabs start near the top of the page: ' + tabsTop);
+    ok('a new host page starts on YouTube and shows one next step in the Now playing card, with the tabs near the top');
 
-    const code = p.url().split('/').pop();
-    await p.evaluate(async (c) => { await fetch('/api/rooms/' + c + '/guests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana', genres: ['jazz'] }) }); }, code);
-    await until(async () => /1 person has joined/.test(await p.textContent('.onboard')), 10000, 'joined');
-    ok('when a guest joins, the "invite friends" step ticks off');
-
-    await p.click('.onboard .btn:text-is("Hide")');
-    await p.reload(); await p.waitForSelector('#now-title'); await p.waitForTimeout(800);
-    assert.strictEqual(await p.locator('.onboard').count(), 0); ok('hiding the checklist keeps it hidden on this browser');
+    await p.click('#next-source');
+    assert.strictEqual(await p.getAttribute('#tabbtn-music', 'aria-selected'), 'true');
+    assert.ok(await p.isVisible('#sp details.source-settings[open]'), 'the source settings open in the Music tab');
+    ok('"Use another source" opens the music source in the Music tab');
 
     assert.deepStrictEqual(errors, []); ok('no page errors');
     console.log('\n' + passed + ' checks passed');

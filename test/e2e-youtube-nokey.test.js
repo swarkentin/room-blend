@@ -6,7 +6,6 @@ const http = require('http'), os = require('os'), path = require('path'), fs = r
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const { chooseSource } = require('./helpers/source-settings');
 const APP_PORT = 4921, YT_PORT = 4922, APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
@@ -76,11 +75,14 @@ const yt = http.createServer((req, res) => {
     const code = host.url().split('/').pop();
 
     // ---- start with no key ----
-    await chooseSource(host, 'youtube');
-    await host.waitForSelector('#yt-start');
+    // A new room is already on YouTube: the Now playing card offers the one step it needs.
+    await host.waitForSelector('#next-start');
+    assert.ok(/YouTube is ready, no setup needed/.test(await host.textContent('#now-next')));
     assert.ok(/no setup needed/.test(await host.textContent('#sp')));
-    await host.click('#yt-start');
+    await host.click('#next-start');
     await host.waitForFunction(() => /Playing through YouTube, without a key/.test(document.querySelector('#sp').textContent), null, { timeout: 10000 });
+    await until(async () => /Invite friends/.test(await host.textContent('#now-next')), 6000, 'the next step is inviting friends');
+    ok('a new room starts on YouTube; "Start the music" in the Now playing card starts it, and the next step becomes inviting friends');
     // The host's live view: the first message of the room's event stream.
     const snap = async () => host.evaluate(async (c) => {
       const r = await fetch('/api/rooms/' + c + '/events?key=' + window.RoomBlendHost.headers['x-host-key']); const rd = r.body.getReader();

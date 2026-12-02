@@ -85,7 +85,7 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
     const host = await mk(); await blockExt(host);
     await host.goto(APP + '/'); await host.click('#start-room');
     await host.waitForURL(/\/host\/[A-Z0-9]{5}$/); const code = host.url().split('/').pop(); ok('host starts a room ' + code);
-    assert.strictEqual(await host.getAttribute('.src[aria-pressed="true"]', 'data-src'), 'spotify'); ok('a new host starts on Spotify with a source picker');
+    assert.strictEqual(await host.getAttribute('.src[aria-pressed="true"]', 'data-src'), 'youtube'); ok('a new host starts on YouTube (no setup) with a source picker');
     assert.strictEqual((await host.$$('.src')).length, 5); ok('five music sources are offered');
     assert.strictEqual(await host.$('[data-src="manual"]'), null); assert.strictEqual(await host.$('[data-src="apple"]'), null); ok('there is no "just show the songs" or Apple Music option');
     await chooseSource(host, 'spotify');
@@ -165,6 +165,7 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
     ok('one search box takes free text; entering a song by hand sends title and artist together');
     await g1.unroute(searchPath);
     await host.route(searchPath, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ songs: [{ title: 'Blade Runner Blues', artist: 'Vangelis', source: 'musicbrainz' }] }) }));
+    await host.click('#tabbtn-queue'); // the source was set up in the Music tab
     assert.strictEqual(await host.locator('#host-request-form').count(), 1);
     assert.strictEqual(await host.locator('#host-request-form button[type=submit]').count(), 0);
     assert.strictEqual(await host.locator('details:has(#host-request-form)').count(), 0);

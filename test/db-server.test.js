@@ -134,7 +134,7 @@ function req(method, p, body, headers = {}) {
 
   // Hosts without a YouTube key: the songs the catalogue can already play, named and with their confirmed video.
   assert.strictEqual((await req('GET', '/api/catalog/known')).status, 403, 'hosts only');
-  await store.putArtistGenres('stevie ray vaughan', ['blues|12', 'rock|4'], 86400000);
+  await store.putArtistGenres('v2:stevie ray vaughan', ['blues|12', 'rock|4'], 86400000);
   const known = (await req('GET', '/api/catalog/known', undefined, asB)).json.songs;
   assert.deepStrictEqual(known.find((x) => x.id === good), { title: 'Pride And Joy', artist: 'Stevie Ray Vaughan', id: good, genres: ['blues', 'rock'] }, 'named from the lookup when no room logged it, with its artist\'s genres');
   assert.ok(!known.some((x) => x.id === other), 'a video one room vouches for is not offered');

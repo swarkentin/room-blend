@@ -460,8 +460,12 @@ function sameOrigin(req) {
 // An artist's room genres with vote counts ([{genre, count}], most voted first), from the database cache when there is one,
 // otherwise from MusicBrainz (whose client also remembers answers). Background priority: nobody is waiting on a search box.
 /** @param {string} artist @returns {Promise<Array<{genre: string, count: number}>>} */
+// Shared artist-genre answers are stored under a versioned key, so answers from before the last lookup fix (when "Tool" could come
+// back as a classical composer) are not served again; each artist is simply looked up afresh.
+const ARTIST_CACHE_V = 'v2:';
+const artistCacheKey = (artist) => { const k = Engine.normKey(artist); return k ? ARTIST_CACHE_V + k : ''; };
 async function artistGenres(artist) {
-  const nameKey = Engine.normKey(artist);
+  const nameKey = artistCacheKey(artist);
   const dbCache = USE_DB && dbReady && nameKey;
   if (dbCache) {
     try {
@@ -487,13 +491,17 @@ async function knownSongs(now = Date.now()) {
     const song = { title: r.title || title(t || ''), artist: r.artist || title(a || ''), id: r.videoId, genres: (r.genres || []).filter((g) => Engine.GENRES.includes(g)).slice(0, 3) };
     if (song.title && song.artist && /^[A-Za-z0-9_-]{11}$/.test(song.id)) songs.push(song);
   }
-  // A song no room logged takes its artist's genres from the shared artist cache (stored answers only: no MusicBrainz request).
-  const untagged = songs.filter((x) => !x.genres.length).slice(0, 300);
-  for (let i = 0; i < untagged.length; i += 20) {
-    await Promise.all(untagged.slice(i, i + 20).map(async (x) => {
+  // A song takes its artist's genres from the shared artist cache when it has an answer (stored answers only: no MusicBrainz
+  // request). That answer wins over the genres rooms logged with their plays, which may be an old wrong guess.
+  const byArtist = new Map();
+  for (const x of songs) { const k = artistCacheKey(x.artist); if (k) (byArtist.get(k) || byArtist.set(k, []).get(k)).push(x); }
+  const keys = [...byArtist.keys()].slice(0, 400);
+  for (let i = 0; i < keys.length; i += 20) {
+    await Promise.all(keys.slice(i, i + 20).map(async (k) => {
       try {
-        const hit = await store.getArtistGenres(Engine.normKey(x.artist));
-        if (hit) x.genres = hit.map((g) => g.slice(0, g.lastIndexOf('|'))).filter((g) => Engine.GENRES.includes(g)).slice(0, 3);
+        const hit = await store.getArtistGenres(k);
+        const genres = hit ? hit.map((g) => g.slice(0, g.lastIndexOf('|'))).filter((g) => Engine.GENRES.includes(g)).slice(0, 3) : [];
+        if (genres.length) for (const x of byArtist.get(k)) x.genres = genres;
       } catch (e) { /* no genres for this one */ }
     }));
   }
