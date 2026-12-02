@@ -60,8 +60,9 @@ const decodeQr = (file) => execFileSync('python3', ['-c', [
     assert.strictEqual((await host.textContent('#tv-cast-room')).trim(), 'Friday Night');
     assert.ok(await host.locator('#tv-cast-view').isVisible());
     ok('TV / cast view presents the room in the host tab');
-    assert.ok(await host.locator('#tv-cast-qr svg').isVisible());
-    assert.strictEqual(await qrOf(host, '#tv-cast-qr'), `${APP}/${code}`); ok('TV / cast view shows a QR code for the short join link');
+    // Before the first song the cast view swaps its small join box for one large QR code.
+    assert.ok(await host.locator('#tv-cast-idle-qr svg').isVisible());
+    assert.strictEqual(await qrOf(host, '#tv-cast-idle-qr'), `${APP}/${code}`); ok('TV / cast view shows a QR code for the short join link');
     await host.click('#tv-cast-exit');
     assert.ok(!(await host.locator('body').evaluate((e) => e.classList.contains('tv-cast-mode'))));
     assert.match(host.url(), /\/host\/[A-Z0-9]{5}$/); ok('exiting TV view returns to the host controls without navigating away');
