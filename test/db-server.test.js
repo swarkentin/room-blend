@@ -27,7 +27,21 @@ function req(method, p, body, headers = {}) {
   base = 'http://127.0.0.1:' + App.server.address().port;
   assert.strictEqual(App.CLIENT_CONFIG.catalog, true, 'browsers are told the shared catalogue exists');
   assert.strictEqual(store.persistent, true);
-  assert.strictEqual(await App.startDb(), true);
+
+  // The HTTP listener is live before database startup finishes. A first playlist request must wait for migrations,
+  // rather than querying a table while CREATE TABLE playlists is still in progress.
+  const initStore = store.init, listPlaylists = store.listPlaylists;
+  let migrationsDone = false;
+  store.init = async () => { await new Promise((r) => setTimeout(r, 40)); const result = await initStore(); migrationsDone = true; return result; };
+  store.listPlaylists = async (owner) => { assert.ok(migrationsDone, 'playlist query waits for database migrations'); return listPlaylists(owner); };
+  App.setAuthForTest({ enabled: true, userFromRequest: async () => ({ id: 'startup-test' }) });
+  const starting = App.startDb();
+  const earlyPlaylists = await req('GET', '/api/me/playlists');
+  assert.strictEqual(earlyPlaylists.status, 200, earlyPlaylists.text);
+  assert.deepStrictEqual(earlyPlaylists.json, { playlists: [] });
+  assert.strictEqual(await starting, true);
+  store.init = initStore; store.listPlaylists = listPlaylists;
+  ok('playlist requests wait for database startup and migrations');
   console.log('Database-backed server tests against ' + base);
 
   // ---------- rooms survive a restart, complete ----------
