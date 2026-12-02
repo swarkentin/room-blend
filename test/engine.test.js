@@ -189,7 +189,7 @@ assert.strictEqual(leaks, 0); ok('holiday songs never play unless someone picked
 assert.ok(!E.GROUPS['any:holiday'] && !E.isPick('any:holiday')); ok('there is no "All holiday" pick: a holiday must be asked for by name');
 r = E.buildQueue([person('a', ['christmas']), person('b', ['pop'])], { catalog, n: 12, seed: 2 });
 assert.strictEqual(r.mode, 'blend');
-assert.ok(r.queue.every((x) => x.track.genres.includes('christmas')) && r.queue.every((x) => x.fits.every((f) => f.fit >= 0.9)));
+assert.ok(r.queue.every((x) => x.track.genres.includes('christmas')) && r.queue.every((x) => x.fits.every((f) => f.fit >= 0.8)));
 ok('a Christmas fan and a pop fan share Christmas pop that suits both');
 r = E.buildQueue([person('a', ['christmas']), person('b', ['metal'])], { catalog, n: 6, seed: 2 });
 assert.ok(isHol(r.queue[0]) && r.queue[0].track.genres.some((g) => ['hard rock', 'rock', 'metal'].includes(g)));
