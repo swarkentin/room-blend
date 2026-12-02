@@ -63,7 +63,9 @@
     }
     ready = true; draw();
     // Other parts of the page (the Music tab's playlists) follow who is signed in.
-    window.RoomBlendAccount = { user: me };
+    // Added to the shared helper (refresh, redraw), never replacing it: the guest wardrobe uses those.
+    var api = window.RoomBlendAccount || (window.RoomBlendAccount = {});
+    api.user = me; api.known = true;
     try { window.dispatchEvent(new CustomEvent('rb-account', { detail: { user: me } })); } catch (e) { /* old browsers */ }
   }
   function draw() { mounts.forEach(function (m) { m.box.replaceChildren(); m.draw(m.box); }); }
@@ -285,5 +287,5 @@
   }
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
   scan(); refresh();
-  window.RoomBlendAccount = { refresh: refresh, redraw: draw };
+  window.RoomBlendAccount = Object.assign(window.RoomBlendAccount || {}, { refresh: refresh, redraw: draw });
 })();

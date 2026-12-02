@@ -269,7 +269,7 @@
     // sign-in finishes after coming back from Google. Only a 401 means signed out; any other failure says so and offers a retry.
     async function loadLibrary() {
       u.libError = false;
-      if (!C.auth || (window.RoomBlendAccount && !window.RoomBlendAccount.user)) { u.signedIn = false; u.library = []; renderLibrary(); return; }
+      if (!C.auth || (window.RoomBlendAccount && window.RoomBlendAccount.known && !window.RoomBlendAccount.user)) { u.signedIn = false; u.library = []; renderLibrary(); return; }
       var r; try { r = await http('GET', '/api/me/playlists'); } catch (e) { r = { ok: false, status: 0 }; }
       if (r.ok) { u.signedIn = true; u.library = (r.data && r.data.playlists) || []; }
       else if (r.status === 401) { u.signedIn = false; u.library = []; }
