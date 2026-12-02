@@ -584,29 +584,51 @@
         '<button class="btn small" id="tv-mode" type="button" aria-pressed="false">TV / cast view</button></div></div></div>' +
       '</header>' +
       '<div id="onboard-mount"></div>' +
-      '<div id="sp" class="sp"></div>' +
-      '<main class="grid">' +
-        '<section class="stage" aria-label="Now playing">' +
+      '<div id="sp-top"></div>' +
+      '<main class="host">' +
+        '<aside class="host-now" aria-label="Now playing">' +
           '<div class="now" id="now"><div class="now-head"><span class="label">Now playing</span><span id="mode-badge" class="badge"><i></i><span id="mode-text">Waiting for guests</span></span></div>' +
           '<h2 class="now-title" id="now-title">Nothing yet</h2><p class="now-artist" id="now-artist">Waiting for the first guest.</p>' +
           '<div class="tags" id="now-genres"></div><p class="why" id="now-why"></p><div class="fits" id="now-fits"></div><p class="why" id="now-votes" style="margin:10px 0 0"></p>' +
           '<div class="controls" style="margin-top:16px"><button class="btn primary" type="button" id="btn-next">Next song</button>' +
           '<button class="btn" type="button" id="btn-pause" hidden>Pause</button></div>' +
-          '<div class="host-media" id="host-media" hidden><label class="sr" for="host-seek">Seek through the current song</label><input id="host-seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Seek through the current song"><div class="media-times"><span id="host-time">0:00</span><span id="host-duration">--:--</span></div></div></div>' +
-          '<div class="panel request-panel" style="margin-top:18px"><div class="sec-h"><h2>Jukebox requests</h2><span class="meta" id="request-count"></span></div><ol class="queue" id="host-requests"></ol><form class="host-add-song" id="host-request-form" autocomplete="off" aria-label="Add a song"><div class="host-add-heading">Add a song</div><label for="host-request-title">Song</label><input id="host-request-title" maxlength="100" required autocomplete="off" placeholder="Song title"><label for="host-request-artist">Artist</label><input id="host-request-artist" maxlength="100" required autocomplete="off" placeholder="Artist name"><p class="hint host-request-status" id="host-request-search-status" role="status"></p><p class="hint host-request-status" id="host-request-hint" role="status"></p></form></div>' +
-          '<div class="panel up-next-panel" style="margin-top:28px"><div class="sec-h"><h2>Up next</h2><span class="meta"><span id="q-meta"></span> <button class="btn small" type="button" id="copy-queue">Copy list</button></span></div>' +
+          '<p class="now-house" id="now-house"></p><div class="host-media" id="host-media" hidden><label class="sr" for="host-seek">Seek through the current song</label><input id="host-seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Seek through the current song"><div class="media-times"><span id="host-time">0:00</span><span id="host-duration">--:--</span></div></div></div>' +
+          '<div id="video-slot" class="video-slot"></div>' +
+        '</aside>' +
+        '<div class="host-main">' +
+          '<nav class="host-tabs" role="tablist" aria-label="Host controls">' +
+            '<button type="button" role="tab" id="tabbtn-queue" data-tab="queue" aria-controls="tab-queue">Up next<span class="tab-count" id="tabcount-queue"></span></button>' +
+            '<button type="button" role="tab" id="tabbtn-music" data-tab="music" aria-controls="tab-music">Music</button>' +
+            '<button type="button" role="tab" id="tabbtn-guests" data-tab="guests" aria-controls="tab-guests">Guests<span class="tab-count" id="tabcount-guests"></span></button>' +
+            '<button type="button" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings">Settings</button>' +
+          '</nav>' +
+          '<section class="tabpanel tab-queue" id="tab-queue" role="tabpanel" aria-labelledby="tabbtn-queue">' +
+          '<div class="panel request-panel"><div class="sec-h"><h2>Jukebox requests</h2><span class="meta" id="request-count"></span></div><ol class="queue" id="host-requests"></ol><form class="host-add-song" id="host-request-form" autocomplete="off" aria-label="Add a song"><div class="host-add-heading">Add a song</div><label for="host-request-title">Song</label><input id="host-request-title" maxlength="100" required autocomplete="off" placeholder="Song title"><label for="host-request-artist">Artist</label><input id="host-request-artist" maxlength="100" required autocomplete="off" placeholder="Artist name"><p class="hint host-request-status" id="host-request-search-status" role="status"></p><p class="hint host-request-status" id="host-request-hint" role="status"></p></form></div>' +
+          '<div class="panel up-next-panel"><div class="sec-h"><h2>Up next</h2><span class="meta"><span id="q-meta"></span> <button class="btn small" type="button" id="copy-queue">Copy list</button></span></div>' +
           '<p class="overlap" id="overlap"></p><ol class="queue" id="queue"></ol></div>' +
-        '</section>' +
-        '<section class="room" aria-label="In the room"><div class="sec-h"><h2>In the room</h2><span class="meta" id="room-count"></span></div>' +
+          '</section>' +
+          '<section class="tabpanel tab-music" id="tab-music" role="tabpanel" aria-labelledby="tabbtn-music" hidden>' +
+            '<div id="house-mount"></div>' +
+            '<div id="sp-music"></div>' +
+          '</section>' +
+          '<section class="tabpanel tab-guests" id="tab-guests" role="tabpanel" aria-labelledby="tabbtn-guests" hidden>' +
+        '<section class="room panel" aria-label="In the room"><div class="sec-h"><h2>In the room</h2><span class="meta" id="room-count"></span></div>' +
           '<ul class="guests" id="guests"></ul>' +
           '<details class="secondary"><summary>Add someone by hand</summary><form class="add" id="add-form" autocomplete="off"><h3>Add someone by hand</h3><div><label for="g-name">Name</label><input type="text" id="g-name" maxlength="20" placeholder="Guest name"></div>' +
           '<fieldset><legend>Favourite genres, up to 4</legend><div class="chips" id="picker"></div></fieldset>' +
           '<div class="row"><button class="btn primary" type="submit">Add to the room</button></div><p class="hint" id="add-hint"></p></form></details>' +
         '</section>' +
-        '<aside class="side" aria-label="Tuning and results">' +
-          '<div id="house-mount"></div>' +
-          '<div id="share-mount" data-code="' + code + '"></div>' +
-          '<div id="recap-mount"></div>' +
+          '<details class="panel secondary" id="blocked-panel"><summary>Blocked songs &amp; artists</summary>' +
+          '<p class="hint">Blocked items are never played in this room, even when guests request them.</p>' +
+          '<div class="block-search"><div class="block-tabs" role="group" aria-label="What to block"><button class="btn small primary" type="button" id="block-mode-artist" aria-pressed="true">Artist</button><button class="btn small" type="button" id="block-mode-song" aria-pressed="false">Song</button></div>' +
+          '<label class="hint" id="block-search-label" for="block-search-input">Search for an artist</label><input id="block-search-input" type="search" maxlength="100" autocomplete="off" placeholder="Start typing an artist name…">' +
+          '<div id="block-search-results" class="song-suggestions" role="listbox" aria-label="Search results" hidden></div><p class="hint" id="block-search-status" role="status">Select a search result to add it to the blocklist.</p>' +
+          '<div class="block-selection" id="block-selection" hidden><div><strong id="block-selection-title"></strong><span id="block-selection-subtitle"></span></div><button class="btn primary small" type="button" id="block-confirm">Block this item</button></div></div>' +
+          '<div class="block-list-heading">Currently blocked</div><div id="blocked-list" class="block-list"></div></details>' +
+          '</section>' +
+          '<section class="tabpanel tab-settings" id="tab-settings" role="tabpanel" aria-labelledby="tabbtn-settings" hidden>' +
+            '<div id="share-mount" data-code="' + code + '"></div>' +
+            '<div id="recap-mount"></div>' +
           '<details class="panel secondary"><summary>Tuning and request limits</summary>' +
           '<div class="slider"><label for="s-lambda"><span>Protect the least-happy guest</span><output id="o-lambda"></output></label><input type="range" id="s-lambda" min="0" max="100" step="5"><p class="hint">0% chases the room average. 100% only counts whoever likes the song least.</p></div>' +
           '<div class="slider"><label for="s-tau"><span>Blend only above overlap</span><output id="o-tau"></output></label><input type="range" id="s-tau" min="0.2" max="0.9" step="0.05"><p class="hint">Below this, songs rotate between guests instead.</p></div>' +
@@ -617,20 +639,36 @@
           '<div class="slider"><label for="s-duel-n"><span>Challenges each guest can declare</span><output id="o-duel-n"></output></label><input type="range" id="s-duel-n" min="1" max="6" step="1"></div>' +
           '<div class="slider"><label for="s-duel-w"><span>Per window of</span><output id="o-duel-w"></output></label><input type="range" id="s-duel-w" min="5" max="120" step="5"><p class="hint">Whatever the settings, nobody can be dragged into back-to-back duels, and the ring runs one duel at a time.</p></div>' +
           '<div class="row"><button class="btn small" type="button" id="duel-cancel" hidden>Call off the current duel</button></div></details>' +
-          '<details class="panel secondary" id="blocked-panel"><summary>Blocked songs &amp; artists</summary>' +
-          '<p class="hint">Blocked items are never played in this room, even when guests request them.</p>' +
-          '<div class="block-search"><div class="block-tabs" role="group" aria-label="What to block"><button class="btn small primary" type="button" id="block-mode-artist" aria-pressed="true">Artist</button><button class="btn small" type="button" id="block-mode-song" aria-pressed="false">Song</button></div>' +
-          '<label class="hint" id="block-search-label" for="block-search-input">Search for an artist</label><input id="block-search-input" type="search" maxlength="100" autocomplete="off" placeholder="Start typing an artist name…">' +
-          '<div id="block-search-results" class="song-suggestions" role="listbox" aria-label="Search results" hidden></div><p class="hint" id="block-search-status" role="status">Select a search result to add it to the blocklist.</p>' +
-          '<div class="block-selection" id="block-selection" hidden><div><strong id="block-selection-title"></strong><span id="block-selection-subtitle"></span></div><button class="btn primary small" type="button" id="block-confirm">Block this item</button></div></div>' +
-          '<div class="block-list-heading">Currently blocked</div><div id="blocked-list" class="block-list"></div></details>' +
           '<details class="panel secondary"><summary>Fairness so far</summary><div class="sec-h"><span class="meta" id="f-meta"></span></div><div id="fairness"></div></details>' +
           '<details class="panel secondary"><summary>Room log</summary><ol class="log" id="log"></ol></details>' +
           '<details class="panel secondary"><summary>Session notes</summary><p class="hint">Copy the notes to share what worked.</p>' +
           '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="copy-notes">Copy session notes</button><span class="hint" id="copy-state" role="status"></span></div>' +
           '<textarea class="notes" id="notes" readonly hidden aria-label="Session notes"></textarea></details>' +
-        '</aside>' +
+          '</section>' +
+        '</div>' +
       '</main>';
+
+    // ---- tabs: Up next / Music / Guests / Settings. The Now playing column beside them never moves, so a video in it keeps playing. ----
+    var TABS = ['queue', 'music', 'guests', 'settings'];
+    function showTab(name, focus) {
+      if (TABS.indexOf(name) < 0) name = 'queue';
+      TABS.forEach(function (t) {
+        var b = wrap.querySelector('#tabbtn-' + t), p = wrap.querySelector('#tab-' + t), on = t === name;
+        b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; p.hidden = !on;
+      });
+      try { sessionStorage.setItem('rb-tab-' + code, name); } catch (e) { /* ignore */ }
+      if (focus) wrap.querySelector('#tabbtn-' + name).focus();
+    }
+    wrap.querySelector('.host-tabs').addEventListener('click', function (e) { var b = e.target.closest('[role="tab"]'); if (b) showTab(b.getAttribute('data-tab')); });
+    wrap.querySelector('.host-tabs').addEventListener('keydown', function (e) {
+      var i = TABS.indexOf((e.target.getAttribute && e.target.getAttribute('data-tab')) || ''), k = e.key;
+      if (i < 0) return;
+      var next = k === 'ArrowRight' ? (i + 1) % TABS.length : k === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : k === 'Home' ? 0 : k === 'End' ? TABS.length - 1 : -1;
+      if (next >= 0) { e.preventDefault(); showTab(TABS[next], true); }
+    });
+    var savedTab = null; try { savedTab = sessionStorage.getItem('rb-tab-' + code); } catch (e) { /* ignore */ }
+    showTab(savedTab || 'queue');
+    window.RoomBlendTabs = { show: showTab };
 
     // The TV / cast view: a full-screen jukebox display. Backgrounds come from CastScenes (public/castscenes.js).
     var tvCastView = h('div', { class: 'tv-cast', id: 'tv-cast-view', hidden: 'hidden' }, [
@@ -997,7 +1035,7 @@
     }
 
     function renderSource() {
-      var box = $('sp'), P = S.prov;
+      var box = $('sp') || h('div', { id: 'sp', class: 'sp panel' }), P = S.prov;
       var picker = h('div', { class: 'srcs', role: 'group', 'aria-label': 'Music source' }, Pv.list.map(function (x) {
         return h('button', { class: 'src', type: 'button', 'data-src': x.id, 'aria-pressed': x === P ? 'true' : 'false', title: x.blurb, onclick: function () { choose(x.id); } }, [
           h('span', { class: 'src-name', text: x.name }), h('span', { class: 'src-blurb', text: x.blurb }),
@@ -1015,6 +1053,9 @@
       ]));
       settings.appendChild(picker); settings.appendChild(body);
       box.replaceChildren.apply(box, [settings].concat(S.status ? [h('p', { class: 'hint', role: 'status', id: 'sp-status', text: S.status })] : []));
+      // Setup that is still needed sits above everything; a working source lives in the Music tab.
+      var home = $(sourceReady ? 'sp-music' : 'sp-top');
+      if (home && box.parentNode !== home) home.appendChild(box);
       $('btn-pause').hidden = !P.ready();
     }
 
@@ -1318,6 +1359,8 @@
       (st.requests || []).forEach(function (x, i) { requests.appendChild(h('li', { class: 'qrow' }, [h('span', { class: 'pos', text: String(i + 1) }), h('div', null, [h('div', { class: 'qtitle' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist })]), h('div', { class: 'hint', text: 'Requested by ' + x.requester })]), h('button', { class: 'btn small', type: 'button', text: 'Remove', onclick: function () { post('requests', { remove: true, id: x.id }); } })])); });
       if (!(st.requests || []).length) requests.appendChild(h('li', { class: 'empty', text: 'No song requests waiting.' }));
       $('room-count').textContent = active.length + ' of ' + st.guests.length + ' counting';
+      $('tabcount-guests').textContent = st.guests.length ? String(st.guests.length) : '';
+      $('tabcount-queue').textContent = (st.requests || []).length ? String(st.requests.length) : '';
       var ul = $('guests'); ul.replaceChildren();
       if (!st.guests.length) ul.appendChild(h('li', { class: 'empty', text: 'The room is empty.' }));
       st.guests.forEach(function (g) {

@@ -7,7 +7,7 @@ const mk = () => new Room('HOUSE', 'h'.repeat(32));
 
 // off by default
 let r = mk();
-assert.strictEqual(r.nowItem, null); assert.strictEqual(r.houseGuest(), null); assert.deepStrictEqual(r.house, { enabled: false, genres: [], artists: [], mode: 'alone', playlist: null, playlistOn: true, only: false }); ok('off by default, and nothing plays with nobody in the room');
+assert.strictEqual(r.nowItem, null); assert.strictEqual(r.houseGuest(), null); assert.deepStrictEqual(r.house, { enabled: false, genres: [], artists: [], mode: 'alone', playlist: null, playlistOn: true, only: false, similar: false, skip: [], use: 'style' }); ok('off by default, and nothing plays with nobody in the room');
 
 // start music with nobody
 r.setHouse({ enabled: true, genres: ['jazz'] });

@@ -12,7 +12,8 @@
   if (!C.auth) return;
   var METHODS = Array.isArray(C.authMethods) ? C.authMethods : ['google'];
   var HAS_GOOGLE = METHODS.indexOf('google') >= 0, HAS_EMAIL = METHODS.indexOf('email') >= 0;
-  var DAYS = 30;
+  var DAYS = Math.max(0, Math.floor(Number(C.ownedRoomDays) || 0)); // 0: a kept room stays until the host lets it go
+  var LASTS = DAYS ? 'for ' + DAYS + ' days after their last use' : 'until you let them go';
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
@@ -152,7 +153,7 @@
   }
   function signInDialog(opener, title, whyText) {
     return dialog(opener, 'modal', title || 'Sign in', function (panel) {
-      var why1 = el('p', 'hint acct-why', whyText || 'Sign in to automatically keep the rooms you create for ' + DAYS + ' days and open them on any device. Guests never need an account.');
+      var why1 = el('p', 'hint acct-why', whyText || 'Sign in to keep the rooms you create ' + LASTS + ', and open them on any device. Guests never need an account.');
       panel.append(why1, methods(title, closeDialog));
     });
   }
@@ -203,8 +204,8 @@
     if (!ready) return;
     var kept = !!me && rooms.some(function (r) { return r.code === code; });
     var b = el('button', 'btn small keep-chip', kept ? '✓ Room kept' : 'Keep this room'); b.type = 'button';
-    b.setAttribute('aria-pressed', String(kept)); b.setAttribute('aria-label', 'Keep this room'); b.title = 'Kept rooms last ' + DAYS + ' days after their last use, and open on any device you sign in on.';
-    var status = el('span', 'hint keep-hint', kept ? 'Kept for ' + DAYS + ' days after last use.' : 'Sign in and keep this room on your account to open it on any device.'); status.setAttribute('role', 'status');
+    b.setAttribute('aria-pressed', String(kept)); b.setAttribute('aria-label', 'Keep this room'); b.title = 'Kept rooms stay ' + LASTS + ', and open on any device you sign in on.';
+    var status = el('span', 'hint keep-hint', kept ? (DAYS ? 'Kept for ' + DAYS + ' days after last use.' : 'Kept on your account until you let it go.') : 'Sign in and keep this room on your account to open it on any device.'); status.setAttribute('role', 'status');
     b.addEventListener('click', async function () {
       if (!me) { signInDialog(b, 'Sign in to keep this room'); return; }
       if (!H) return;

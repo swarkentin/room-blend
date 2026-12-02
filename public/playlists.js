@@ -1,6 +1,6 @@
-// The playlist editor inside the House music card (public/house.js): search, 30-second previews, a pasted YouTube playlist,
-// reorder, name. Signed-in hosts keep a library of playlists in their account; without an account the playlist is kept with the
-// room only. The card decides how the room uses it and saves it: RoomBlendPlaylistEditor.create() -> { el, get, load, saveLibrary }.
+// The playlist editor in the host's Music tab (public/house.js): name, search, 30-second previews, a pasted YouTube playlist,
+// reorder and remove. It edits one playlist at a time and reports every change; the Music tab decides where it is kept
+// (the host's account library or the room) and saves it automatically: RoomBlendPlaylistEditor.create(onChange) -> { el, get, open }.
 (function () {
   'use strict';
   var C = window.CONFIG || {};
@@ -37,18 +37,10 @@
     var H = window.RoomBlendHost, UI = window.RoomBlendUI, RS = window.RBSearch;
     if (!H || !UI || !UI.liveSearch || !RS) return null;
     var h = UI.h, http = UI.http, code = H.code;
-    var u = { songs: [], name: 'House playlist', libId: null, signedIn: false, dirty: false };
-    var body = h('div', { class: 'pl-editor playlists', id: 'playlists' });
-
-    // Which playlist: the account library when signed in, otherwise this room's own.
-    var libRow = h('div', { class: 'row pl-lib', hidden: 'hidden' });
-    var libSelect = h('select', { id: 'pl-library', 'aria-label': 'Your playlists' });
-    var newBtn = h('button', { type: 'button', class: 'btn small', text: 'New playlist' });
-    var delBtn = h('button', { type: 'button', class: 'btn small', text: 'Delete' });
-    libRow.append(libSelect, newBtn, delBtn);
-    var libHint = h('p', { class: 'hint pl-where' });
-    var nameInput = h('input', { type: 'text', id: 'pl-name', maxlength: '60', 'aria-label': 'Playlist name', placeholder: 'Playlist name' });
-    body.append(libRow, libHint, h('label', { class: 'pl-name-label', for: 'pl-name', text: 'Name' }), nameInput);
+    var u = { songs: [], name: 'House playlist', id: null };
+    var body = h('div', { class: 'pl-editor', id: 'pl-editor' });
+    var nameInput = h('input', { type: 'text', id: 'pl-name', class: 'pl-name', maxlength: '60', 'aria-label': 'Playlist name', placeholder: 'Playlist name' });
+    body.append(nameInput);
 
     // Search and add.
     var search = h('input', { type: 'search', id: 'pl-q', class: 'genre-search', maxlength: '80', autocomplete: 'off', placeholder: 'Add songs: search a song, artist or album', 'aria-label': 'Search for songs to add' });
@@ -73,7 +65,7 @@
         var got = await src.importPlaylist(ytLink.value, function (text) { ytMsg.textContent = text; });
         var n = add(got.songs);
         ytMsg.textContent = n
-          ? 'Added ' + n + (n === 1 ? ' song' : ' songs') + (got.skipped ? '. Left out ' + got.skipped + ' that were unavailable or not clearly a song.' : '.') + ' Save to use them.'
+          ? 'Added ' + n + (n === 1 ? ' song' : ' songs') + (got.skipped ? '. Left out ' + got.skipped + ' that were unavailable or not clearly a song.' : '.') + ''
           : got.songs.length ? 'Those songs are already in the playlist.' : 'No songs could be read from that playlist.';
         if (n) ytLink.value = '';
       } catch (e) { ytMsg.textContent = e.message || 'Could not read that playlist.'; }
@@ -85,10 +77,7 @@
     var list = h('ol', { class: 'pl-songs', id: 'pl-songs' });
     body.append(summary, list);
 
-    var status = h('p', { class: 'hint', role: 'status', id: 'pl-msg' }); // library messages (opened, made, deleted)
-    body.append(status);
-
-    function dirty() { u.dirty = true; status.textContent = ''; if (onChange) onChange(); }
+    function dirty() { if (onChange) onChange(); }
     function have(s) { var k = key(s); return u.songs.some(function (x) { return key(x) === k; }); }
     function add(songs) {
       var added = 0;
@@ -167,71 +156,22 @@
     search.addEventListener('input', live.changed);
     UI.keyNav(search, results, function () { live.cancel(); });
 
-    // ---- the account library ----
-    async function loadLibrary(selectId) {
-      var r = await http('GET', '/api/me/playlists');
-      u.signedIn = r.ok;
-      libRow.hidden = !u.signedIn;
-      libHint.textContent = u.signedIn ? 'Playlists are kept in your account, ready for any of your rooms.' : (C.auth ? 'This playlist is kept with this room. Sign in to keep a library of playlists for all your rooms.' : 'This playlist is kept with this room.');
-      if (!u.signedIn) return;
-      libSelect.replaceChildren(h('option', { value: '', text: 'This room’s playlist (not saved to your account)' }));
-      (r.data.playlists || []).forEach(function (p) { libSelect.appendChild(h('option', { value: p.id, text: p.name + ' (' + p.count + ')' })); });
-      libSelect.value = selectId !== undefined ? selectId || '' : u.libId || '';
-      delBtn.disabled = !libSelect.value;
-    }
-    libSelect.addEventListener('change', async function () {
-      if (u.dirty && !confirm('Switch playlists? Changes not saved will be lost.')) { libSelect.value = u.libId || ''; return; }
-      var id = libSelect.value;
-      delBtn.disabled = !id;
-      if (!id) { u.libId = null; dirty(); status.textContent = 'This playlist is now kept with this room only.'; return; }
-      var r = await http('GET', '/api/me/playlists/' + encodeURIComponent(id));
-      if (!r.ok) { status.textContent = 'Could not open that playlist.'; return; }
-      u.libId = id; u.name = r.data.playlist.name; u.songs = r.data.playlist.songs.slice();
-      nameInput.value = u.name; renderList(); refreshResults();
-      dirty(); status.textContent = 'Opened “' + u.name + '”. Save to use it in this room.';
-    });
-    newBtn.addEventListener('click', async function () {
-      if (u.dirty && !confirm('Start a new playlist? Changes not saved will be lost.')) return;
-      var r = await http('POST', '/api/me/playlists', { name: 'New playlist', songs: [] });
-      if (!r.ok) { status.textContent = (r.data && r.data.error) || 'Could not make a new playlist.'; return; }
-      u.libId = r.data.playlist.id; u.name = 'New playlist'; u.songs = [];
-      nameInput.value = u.name; renderList(); refreshResults(); await loadLibrary(u.libId);
-      dirty(); nameInput.focus(); nameInput.select(); status.textContent = 'Name it, then add songs.';
-    });
-    delBtn.addEventListener('click', async function () {
-      if (!u.libId || !confirm('Delete “' + u.name + '” from your account? Rooms already playing it keep their copy.')) return;
-      var r = await http('DELETE', '/api/me/playlists/' + encodeURIComponent(u.libId));
-      status.textContent = r.ok ? 'Deleted.' : 'Could not delete it.';
-      if (r.ok) { u.libId = null; await loadLibrary(''); }
-    });
     nameInput.addEventListener('input', function () { u.name = nameInput.value; dirty(); });
 
-    // ---- for the House music card ----
     u.el = body;
     u.stopPreview = stopPreview;
-    // The playlist as the room keeps it, or null when it has no songs.
+    // The playlist being edited: {id, name, songs}. songs is empty for a new one.
     u.get = function () {
       var name = nameInput.value.replace(/\s+/g, ' ').trim() || 'House playlist';
-      return u.songs.length ? { id: u.libId, name: name, songs: u.songs.map(forSaving) } : null;
+      return { id: u.id, name: name, songs: u.songs.map(forSaving) };
     };
-    // Show the room's playlist (from GET host/house), unless the host is editing.
-    u.load = function (full) {
-      if (u.dirty) return;
-      u.songs = full ? full.songs.slice() : []; u.name = full ? full.name : 'House playlist'; u.libId = full && full.id || null;
+    // Open a playlist to edit (no change is reported for this).
+    u.open = function (pl) {
+      stopPreview();
+      u.id = pl && pl.id || null; u.songs = pl && pl.songs ? pl.songs.slice() : []; u.name = pl && pl.name || 'House playlist';
       nameInput.value = u.name; renderList(); refreshResults();
-      if (u.signedIn) loadLibrary(u.libId || '');
     };
-    // Save the open library playlist to the account (nothing to do for a room-only playlist).
-    u.saveLibrary = async function () {
-      if (!u.signedIn || !u.libId) return true;
-      var pl = u.get() || { name: nameInput.value.trim() || 'House playlist', songs: [] };
-      var r = await http('PUT', '/api/me/playlists/' + encodeURIComponent(u.libId), { name: pl.name, songs: pl.songs || [] });
-      if (r.ok) loadLibrary();
-      return r.ok;
-    };
-    u.saved = function () { u.dirty = false; };
     renderList();
-    loadLibrary();
     return u;
   }
 

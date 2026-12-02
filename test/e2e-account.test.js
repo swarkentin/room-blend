@@ -36,7 +36,7 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     assert.ok(await A.isVisible('#account-mount >> text=Sign in'));
     await A.click('#account-mount button');
     await A.waitForSelector(dlg);
-    assert.ok(/Sign in to automatically keep the rooms you create for 30 days and open them on any device\. Guests never need an account\./.test(await text(A, dlg)));
+    assert.ok(/Sign in to keep the rooms you create until you let them go, and open them on any device\. Guests never need an account\./.test(await text(A, dlg)));
     assert.ok(await A.$(dlg + '[aria-labelledby]'));
     assert.ok(/Continue with Google/.test(await text(A, dlg)) && (await A.$(dlg + ' input[type=email]')));
     ok('the header Sign in button opens a labelled dialog with the enabled methods');
