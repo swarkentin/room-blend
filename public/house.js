@@ -251,7 +251,12 @@
         li.appendChild(b); lib.appendChild(li);
       });
       newBtn.hidden = !u.signedIn;
-      where.textContent = u.signedIn ? 'Kept in your account, ready for any of your rooms.'
+      where.replaceChildren();
+      if (u.libError) {
+        where.append('Your playlists could not be loaded. ');
+        var retry = el('button', 'btn small', 'Retry'); retry.type = 'button'; retry.id = 'pl-retry'; retry.addEventListener('click', loadLibrary);
+        where.appendChild(retry);
+      } else where.textContent = u.signedIn ? 'Kept in your account, ready for any of your rooms.'
         : C.auth ? 'Without an account, a room keeps one playlist. Sign in to keep several and use them in any of your rooms.' : 'This room keeps one playlist.';
       // The editor's header: is the open playlist the one playing here?
       var open = u.editing || { id: null };
@@ -260,12 +265,21 @@
       playBtn.hidden = here || !u.signedIn; // without an account the one playlist is the room's
       delBtn.hidden = !u.signedIn || !open.id;
     }
+    // Signed in or not comes from the account menu (public/account.js), which announces every change, including the moment a
+    // sign-in finishes after coming back from Google. Only a 401 means signed out; any other failure says so and offers a retry.
     async function loadLibrary() {
-      if (!C.auth) { u.signedIn = false; renderLibrary(); return; }
-      var r = await http('GET', '/api/me/playlists');
-      u.signedIn = r.ok; u.library = r.ok && r.data ? r.data.playlists || [] : [];
+      u.libError = false;
+      if (!C.auth || (window.RoomBlendAccount && !window.RoomBlendAccount.user)) { u.signedIn = false; u.library = []; renderLibrary(); return; }
+      var r; try { r = await http('GET', '/api/me/playlists'); } catch (e) { r = { ok: false, status: 0 }; }
+      if (r.ok) { u.signedIn = true; u.library = (r.data && r.data.playlists) || []; }
+      else if (r.status === 401) { u.signedIn = false; u.library = []; }
+      else u.libError = true; // keep whatever was known; say the library could not be loaded
       renderLibrary();
     }
+    window.addEventListener('rb-account', function () {
+      var was = u.signedIn;
+      loadLibrary().then(function () { if (was !== u.signedIn && !u.plTimer) openPlaylist(roomPl() ? roomPl().id : u.signedIn && u.library.length ? u.library[0].id : null); });
+    });
     async function openPlaylist(id) {
       if (!(await flushPlaylist())) return;
       var pl = null;

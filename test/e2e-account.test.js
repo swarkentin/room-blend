@@ -163,12 +163,27 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     // ---- signed out on the host page: Keep opens sign-in with context ----
     const K = (await device()).page;
     await K.goto(APP); await K.click('#start-room'); await K.waitForURL(/\/host\//); await K.waitForSelector('#keep-mount .keep-chip');
+    await K.click('#tabbtn-music');
+    await until(async () => /Without an account, a room keeps one playlist/.test(await text(K, '#playlists .pl-where')), 6000, 'signed-out playlists note');
+    assert.strictEqual(await K.isVisible('#pl-new'), false);
     await K.click('#keep-mount .keep-chip'); await K.waitForSelector(dlg);
     assert.ok(/Sign in to keep this room/.test(await text(K, dlg)));
     ok('signed out, Keep this room opens sign-in with that context');
     await signInEmail(K, 'keep-on-open@example.test', 'pw', true);
     await until(async () => (await K.getAttribute('#keep-mount .keep-chip', 'aria-pressed')) === 'true', 8000, 'automatically kept on open/sign in');
     ok('an authenticated host automatically keeps the existing room already open in this browser');
+    await until(async () => /Kept in your account/.test(await text(K, '#playlists .pl-where')), 8000, 'the Music tab notices the sign-in');
+    assert.ok(await K.isVisible('#pl-new'), 'New playlist appears once signed in');
+    ok('signing in on the host page updates the Music tab at once: no "without an account" note, and New playlist is offered');
+    // A failure to load the library is not mistaken for being signed out.
+    await K.route('**/api/me/playlists', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
+    await K.evaluate(() => window.dispatchEvent(new CustomEvent('rb-account', { detail: { user: window.RoomBlendAccount.user } })));
+    await until(async () => /could not be loaded/.test(await text(K, '#playlists .pl-where')), 6000, 'load error shown');
+    assert.ok(!/Without an account/.test(await text(K, '#playlists .pl-where')));
+    await K.unroute('**/api/me/playlists');
+    await K.click('#pl-retry');
+    await until(async () => /Kept in your account/.test(await text(K, '#playlists .pl-where')), 6000, 'retry works');
+    ok('if the playlists cannot be loaded, the Music tab says so and offers Retry, instead of claiming you are signed out');
 
     // ---- default methods: Google only, no email/password inputs anywhere ----
     const P = (await device()).page;

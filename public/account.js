@@ -62,6 +62,9 @@
       }
     }
     ready = true; draw();
+    // Other parts of the page (the Music tab's playlists) follow who is signed in.
+    window.RoomBlendAccount = { user: me };
+    try { window.dispatchEvent(new CustomEvent('rb-account', { detail: { user: me } })); } catch (e) { /* old browsers */ }
   }
   function draw() { mounts.forEach(function (m) { m.box.replaceChildren(); m.draw(m.box); }); }
   var firstName = function (u) { var n = String(u.name || '').trim().split(/\s+/)[0] || String(u.email || '?').split('@')[0]; return n.length > 12 ? n.slice(0, 11) + '…' : n; };
