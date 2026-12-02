@@ -44,9 +44,13 @@ const ROOMS_PER_IP_HOUR = Number(process.env.ROOMS_PER_IP_HOUR || 8);
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const ROOM_TTL_MS = 24 * 3600 * 1000;
-// A room owned by a signed-in host is kept this long after its last use, so the host can come back to it.
-const OWNED_ROOM_TTL_MS = Math.max(1, Number(process.env.OWNED_ROOM_DAYS) || 30) * 24 * 3600 * 1000;
+// A room kept by a signed-in host stays until the host lets it go. OWNED_ROOM_DAYS (optional) instead ends it that many days after its last use.
+const OWNED_ROOM_DAYS = Math.max(0, Math.floor(Number(process.env.OWNED_ROOM_DAYS) || 0));
+const OWNED_ROOM_TTL_MS = OWNED_ROOM_DAYS ? OWNED_ROOM_DAYS * 24 * 3600 * 1000 : Infinity;
 const ttlFor = (ownerUserId) => (ownerUserId ? OWNED_ROOM_TTL_MS : ROOM_TTL_MS);
+// Kept rooms never expire on their own, so one account may keep only so many.
+const MAX_KEPT_ROOMS = Math.max(1, Number(process.env.MAX_KEPT_ROOMS) || 50);
+const keptBy = (userId) => { let n = 0; for (const r of rooms.values()) if (r.ownerUserId === userId) n++; return n; };
 const MAX_ROOMS = Number(process.env.MAX_ROOMS || 2000);
 
 // Storage (lib/store.js): Postgres when DATABASE_URL is set, otherwise memory plus the rooms.json file below.
@@ -81,6 +85,8 @@ const CLIENT_CONFIG = {
   catalog: CATALOG_ON,
   // Whether hosts can sign in to keep and reclaim rooms. Guests never sign in.
   auth: auth.enabled,
+  // Days a kept room lasts after its last use; 0 means it stays until the host lets it go.
+  ownedRoomDays: OWNED_ROOM_DAYS,
   // Which sign-in methods the page offers when auth is on: AUTH_METHODS, a comma list of google and email (default google).
   authMethods: parseAuthMethods(process.env.AUTH_METHODS),
 };
@@ -237,8 +243,9 @@ function startDb() {
       if (applied && applied.length) L.info('db.migrated', { versions: applied });
       let restored = 0, identityOnly = 0;
       const startedAt = Date.now();
-      await store.deleteExpiredRooms(startedAt - ROOM_TTL_MS, startedAt - OWNED_ROOM_TTL_MS);
-      for (const r of await store.loadRooms(startedAt - OWNED_ROOM_TTL_MS)) {
+      const ownedSince = Number.isFinite(OWNED_ROOM_TTL_MS) ? startedAt - OWNED_ROOM_TTL_MS : null; // null: kept rooms never expire
+      await store.deleteExpiredRooms(startedAt - ROOM_TTL_MS, ownedSince);
+      for (const r of await store.loadRooms(startedAt - ROOM_TTL_MS, ownedSince)) {
         if (startedAt - r.touchedAt > ttlFor(r.ownerUserId)) continue;
         if (rooms.has(r.code)) continue; // a host already restored it from its browser while the database was away
         const room = roomFromRecord(r);
@@ -616,7 +623,7 @@ async function api(req, res, url) {
     // A room created in an authenticated same-origin browser belongs to that host by default.
     // Keep anonymous creation unchanged, and never let a cross-site request attach a victim's session.
     const user = auth.enabled && sameOrigin(req) ? await auth.userFromRequest(req) : null;
-    nr.ownerUserId = user && user.id ? user.id : null;
+    nr.ownerUserId = user && user.id && keptBy(user.id) < MAX_KEPT_ROOMS ? user.id : null;
     nr.netKey = netKeyOf(ip);
     rooms.set(code, nr);
     saveRooms();
@@ -737,7 +744,7 @@ async function api(req, res, url) {
     if (!user) return sendJson(res, 401, { error: 'Sign in first.' });
     if (parts[1] === 'rooms' && parts.length === 2 && m === 'GET') {
       const mine = [...rooms.values()].filter((r) => r.ownerUserId === user.id).sort((a, b) => b.touchedAt - a.touchedAt)
-        .map((r) => ({ code: r.code, name: r.name, createdAt: r.createdAt, touchedAt: r.touchedAt, people: r.active().length, expiresAt: r.touchedAt + OWNED_ROOM_TTL_MS }));
+        .map((r) => ({ code: r.code, name: r.name, createdAt: r.createdAt, touchedAt: r.touchedAt, people: r.active().length, expiresAt: Number.isFinite(OWNED_ROOM_TTL_MS) ? r.touchedAt + OWNED_ROOM_TTL_MS : null }));
       return sendJson(res, 200, { rooms: mine });
     }
     // House playlists kept by this account: a library the host builds ahead of time and picks from for each night.
@@ -901,6 +908,7 @@ async function api(req, res, url) {
     if (!user) return sendJson(res, 401, { error: 'Sign in first.' });
     if (room.ownerUserId && room.ownerUserId !== user.id) return sendJson(res, 409, { error: 'This room already belongs to another account.' });
     const want = m === 'POST' ? user.id : null;
+    if (want && room.ownerUserId !== want && keptBy(user.id) >= MAX_KEPT_ROOMS) return sendJson(res, 409, { error: `You keep ${MAX_KEPT_ROOMS} rooms already. Let one go first.` });
     if ((room.ownerUserId || null) !== want) {
       room.ownerUserId = want; room.version++; notify(code); saveRooms();
     }

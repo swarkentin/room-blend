@@ -18,6 +18,7 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     const [, host] = await mk({ width: 1200, height: 900 });
     await host.goto(APP); await host.click('#start-room'); await host.waitForURL(/\/host\/[A-Z0-9]{5}$/);
     const code = host.url().split('/').pop();
+    await host.click('#tabbtn-guests');
     await host.locator('details:has(#add-form) > summary').click();
     await host.fill('#g-name', 'Pat'); await host.click('#picker [data-g="blues"]'); await host.click('#add-form button[type=submit]');
     await until(async () => (await host.textContent('#now-title')).trim().length > 0 && (await host.$('#btn-next')), 12000, 'first song');

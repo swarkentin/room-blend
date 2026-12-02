@@ -20,6 +20,7 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     const host = await ctx.newPage(); host.on('pageerror', (e) => errors.push(e.message));
     await host.goto(APP); await host.click('#start-room'); await host.waitForURL(/\/host\/[A-Z0-9]{5}$/);
     const code = host.url().split('/').pop();
+    await host.click('#tabbtn-settings');
     await host.waitForSelector('#share > summary');
     assert.strictEqual(await host.$eval('#share', (d) => d.open), false); ok('the panel exists and is collapsed by default');
     await host.focus('#share > summary'); await host.keyboard.press('Enter');

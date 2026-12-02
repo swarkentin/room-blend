@@ -34,7 +34,13 @@ module.exports = async function contract(store, ok) {
   const left = (await store.loadRooms(0)).map((r) => r.code).sort();
   assert.deepStrictEqual(left, ['OWNED'], 'anonymous rooms expire first, owned rooms later');
   assert.strictEqual((await store.loadRooms(0))[0].ownerUserId, 'user-1', 'the owner is stored');
-  await store.deleteRooms(['OWNED']);
+  // with no owned limit (null), a kept room is never removed and always loaded, however old
+  await store.upsertRoom({ ...base0, code: 'AGEDD', ownerUserId: 'user-2', touchedAt: now - 900 * DAY });
+  await store.upsertRoom({ ...base0, code: 'ANON2', ownerUserId: undefined, touchedAt: now - 900 * DAY });
+  await store.deleteExpiredRooms(now - DAY, null);
+  assert.deepStrictEqual((await store.loadRooms(now - DAY, null)).map((r) => r.code).sort(), ['AGEDD', 'OWNED']);
+  assert.deepStrictEqual((await store.loadRooms(now - DAY)).map((r) => r.code), [], 'the old one-argument form still filters kept rooms by date');
+  await store.deleteRooms(['OWNED', 'AGEDD']);
   ok('rooms: identity, newest-wins checkpoints, expiry window, owned-room expiry, delete');
 
   // ----- guest wardrobes -----

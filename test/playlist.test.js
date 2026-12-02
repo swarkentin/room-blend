@@ -71,7 +71,7 @@ const inList = new Set(playlist.songs.map(key));
 // ---- mixed: the playlist joins the room's other music
 {
   const r = mk();
-  r.setHouse({ enabled: true, playlist, mode: 'always' });
+  r.setHouse({ enabled: true, playlist, mode: 'always', similar: true });
   assert.ok(r.catalog.tracks.length > 1000, 'the built-in songs are still there');
   assert.ok(playlist.songs.every((s) => r.catalog.tracks.some((t) => key(t) === key(s))));
   r.addGuest('Cy', ['rock'], { immediate: true });
@@ -79,6 +79,24 @@ const inList = new Set(playlist.songs.map(key));
   assert.ok(r.history.some((h) => inList.has(key(h.track))), 'the house still gets its turns, from its playlist');
   assert.ok(r.history.some((h) => !inList.has(key(h.track))), 'and the guest hears other music too');
   ok('in mixed mode the playlist is added to the room\'s music, and the house plays its songs on its turns');
+}
+
+// ---- mixed: playlist songs come round again instead of being used up for good
+{
+  const r = mk();
+  const small = { name: 'Short list', songs: jazz.slice(0, 4) };
+  r.setHouse({ enabled: true, playlist: small, mode: 'always', genres: ['jazz'], similar: true });
+  r.addGuest('Di', ['jazz'], { immediate: true });
+  for (let i = 0; i < 80; i++) r.advance();
+  const listKeys = new Set(small.songs.map(key));
+  const plays = r.history.map((h) => key(h.track)).filter((k) => listKeys.has(k));
+  const counts = {}; plays.forEach((k) => { counts[k] = (counts[k] || 0) + 1; });
+  assert.ok(Object.values(counts).some((n) => n >= 2), 'a playlist song plays again later: ' + JSON.stringify(counts));
+  // never back-to-back: between two plays of the same song, at least the cooldown's worth of other playlist songs
+  const rep = r.playlistRepeats();
+  assert.strictEqual(rep.repeatAfter, 2);
+  for (let i = 0; i < plays.length; i++) for (let j = i + 1; j < Math.min(plays.length, i + 3); j++) assert.notStrictEqual(plays[i], plays[j], 'a playlist song waits for others before it comes back');
+  ok('mixed with other music, playlist songs come back after others from the playlist have had their turn');
 }
 
 // ---- genres learned for songs that arrived without any
@@ -158,7 +176,7 @@ const inList = new Set(playlist.songs.map(key));
   r.setKnownOnly(true);
   assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title), ['Known Tune'], 'only the song with a video');
   assert.ok(r.hostView().knownOnly && r.hostView().songCount === 1);
-  r.setHouse({ playlist: { songs: [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'No Video', artist: 'Anyone' }] } });
+  r.setHouse({ similar: true, playlist: { songs: [{ title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }, { title: 'No Video', artist: 'Anyone' }] } });
   assert.deepStrictEqual(r.catalog.tracks.map((t) => t.title).sort(), ['Creep', 'Known Tune'], 'a pasted playlist song with its video plays; one without does not');
   assert.strictEqual(r.trackView(r.catalog.tracks.find((t) => t.title === 'Creep')).yt, 'XFkzRNyygfk', "the host's player is told the video");
   r.advance(); // the song already playing when the switch flipped is left to finish (or be skipped by the player)
@@ -170,6 +188,22 @@ const inList = new Set(playlist.songs.map(key));
   ok('YouTube without a key: the room chooses only songs with a known video, cycles them, and keeps the setting');
 }
 
+// ---- "Play a playlist" + "Also play similar songs": the playlist's own genres reach further; the host can drop one ----
+{
+  const r = mk();
+  r.setHouse({ enabled: true, playlist, playlistOn: true, only: false, similar: true, genres: ['pop'] });
+  assert.strictEqual(r.houseKind(), 'similar');
+  assert.deepStrictEqual(r.playlistGenres().sort(), ['jazz', 'metal'], 'genres found in the playlist: ' + r.playlistGenres());
+  assert.deepStrictEqual(r.houseGuest().genres.sort(), ['jazz', 'metal'], 'the hand-picked style (pop) is not used here');
+  r.setHouse({ skip: ['jazz'] });
+  assert.deepStrictEqual(r.houseGuest().genres, ['metal'], 'a dropped genre no longer steers');
+  r.addGuest('Eve', ['rock'], { immediate: true });
+  assert.ok(r.houseGuest(), 'a playlist keeps playing alongside guests, shaped by them');
+  assert.deepStrictEqual(r.hostView().house.found.sort(), ['jazz', 'metal']);
+  assert.strictEqual(r.hostView().house.kind, 'similar');
+  ok('"Play a playlist" with similar songs: the playlist\'s genres steer the rest, minus any the host drops, and it stays with guests');
+}
+
 // ---- "Our playlist": the house's genres and artists do not apply ----
 {
   const r = mk();
@@ -177,7 +211,7 @@ const inList = new Set(playlist.songs.map(key));
   const hg = r.houseGuest();
   assert.deepStrictEqual([hg.genres, hg.artists], [[], []], 'only the playlist shapes the house');
   assert.strictEqual(hg.songs.length, 12);
-  r.setHouse({ only: false });
+  r.setHouse({ only: false, playlistOn: false });
   assert.deepStrictEqual([r.houseGuest().genres, r.houseGuest().artists], [['metal'], ['Grimhold 0']], '"Our style" uses them again, kept meanwhile');
   r.addGuest('Ana', ['jazz'], { immediate: true });
   assert.deepStrictEqual(r.hostView().house.listeners, ['Ana'], 'the host view names who is shaping the music');

@@ -26,9 +26,9 @@
       if (actionLabel) { b = el('button', 'btn small', actionLabel); b.type = 'button'; b.addEventListener('click', action); li.appendChild(b); }
       ol.appendChild(li); rows.push({ li: li, t: t, hint: hi, b: b }); return rows[rows.length - 1];
     }
-    row('Choose the music', 'Pick where songs come from below. Quickest: My music files, a folder on this computer with no sign-in.', 'Open music source', function () { var d = document.querySelector('.source-settings'); if (d) { d.open = true; d.scrollIntoView({ block: 'center', behavior: 'smooth' }); } });
+    row('Choose the music', 'Pick where songs come from below. Quickest: My music files, a folder on this computer with no sign-in.', 'Open music source', function () { var d = document.querySelector('.source-settings'); if (d && d.closest('#tab-music') && window.RoomBlendTabs) window.RoomBlendTabs.show('music'); if (d) { d.open = true; d.scrollIntoView({ block: 'center', behavior: 'smooth' }); } });
     row('Invite friends', 'Have them scan the QR code at the top, or send them the link. They pick genres on their phone.', 'Copy link', function () { var c = document.getElementById('jc'); if (c) c.click(); });
-    row('Let the music play', 'It starts as soon as someone joins. Nobody here yet? Turn on House picks to start right away.', 'House picks', function () { var d = document.getElementById('house'); if (d) { d.open = true; d.scrollIntoView({ block: 'center', behavior: 'smooth' }); } });
+    row('Let the music play', 'It starts as soon as someone joins. Nobody here yet? Give the room a playlist or a style in Music to start right away.', 'House music', function () { if (window.RoomBlendTabs) window.RoomBlendTabs.show('music'); var d = document.getElementById('house'); if (d) d.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
     return { root: root, rows: rows };
   }
 

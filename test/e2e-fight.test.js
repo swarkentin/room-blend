@@ -32,6 +32,7 @@ const SHOTS = process.env.FIGHT_SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursiv
     await api(host, '/request', { title: 'The Thrill Is Gone', artist: 'B.B. King' }, asGuest(ben));
 
     // ---- host settings ----
+    await host.click('#tabbtn-settings');
     await host.locator('#duel-panel summary').click();
     assert.strictEqual(await host.locator('#duel-on').isChecked(), true);
     assert.strictEqual(await host.locator('#s-duel-n').inputValue(), '2');

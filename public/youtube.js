@@ -866,6 +866,10 @@
       el('div', { class: 'hint', text: 'YouTube player. Keep it visible.' }),
       el('div', { id: 'yt-holder' }),
     ]);
+    // On the host page the player sits in the Now playing column (#video-slot), where it never covers anything.
+    // Elsewhere it floats in a corner. It is placed once: moving a YouTube iframe reloads it.
+    var slot = document.getElementById('video-slot');
+    if (slot) { dock.className = 'yt-docked'; slot.appendChild(dock); return dock; }
     dock.setAttribute('style', 'position:fixed;right:12px;bottom:12px;z-index:60;padding:8px;border-radius:12px;background:Canvas;color:CanvasText;border:1px solid rgba(128,128,128,.4);box-shadow:0 6px 24px rgba(0,0,0,.25)');
     document.body.appendChild(dock);
     return dock;

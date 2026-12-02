@@ -19,17 +19,20 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: APP }).catch(() => {});
     const host = await ctx.newPage(); host.on('pageerror', (e) => errors.push(e.message));
     await host.goto(APP); await host.click('#start-room'); await host.waitForURL(/\/host\/[A-Z0-9]{5}$/);
+    await host.click('#tabbtn-settings');
     await host.waitForSelector('#recap > summary');
     await host.click('#recap > summary');
     await until(async () => /Nothing played yet/.test(await host.textContent('#recap')), 8000, 'empty state');
     ok('with nothing played, the panel says so instead of showing zeros');
     assert.ok(/Nothing played yet/.test(await host.evaluate(() => window.RoomBlendRecap.summaryText({ songs: 0 }, 'ABCDE')))); ok('the empty summary is a plain sentence');
 
+    await host.click('#tabbtn-guests');
     await host.locator('details:has(#add-form) > summary').click();
     await host.fill('#g-name', 'Pat'); await host.click('#picker [data-g="blues"]'); await host.click('#add-form button[type=submit]');
     await until(async () => (await host.textContent('#now-title')).trim().length > 0 && (await host.$('#btn-next')), 12000, 'first song');
     const titleOf = async () => (await host.textContent('#now-title')).trim();
     for (let i = 0; i < 2; i++) { const t = await titleOf(); await host.click('#btn-next'); await until(async () => (await titleOf()) !== t, 8000, 'next song'); }
+    await host.click('#tabbtn-settings');
     await host.click('#recap-refresh');
     await until(async () => (await host.$$('#recap .recap-stat')).length === 3, 8000, 'stats');
     const nums = await host.$$eval('#recap .recap-stat b', (e) => e.map((x) => Number(x.textContent)));

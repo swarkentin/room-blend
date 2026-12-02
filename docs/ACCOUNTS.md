@@ -4,7 +4,7 @@ Hosts can sign in to **keep** a room. Guests can sign in for one thing only: to 
 
 A signed-in host gets:
 
-- **Rooms that last.** A kept room lives `OWNED_ROOM_DAYS` (default 30) after its last use, not 24 hours.
+- **Rooms that last.** A kept room stays until the host lets it go (untick **Keep this room**), instead of ending 24 hours after its last use. An account can keep up to `MAX_KEPT_ROOMS` rooms.
 - **My rooms, on any device.** `GET /api/me/rooms` lists them; `POST /api/me/rooms/:code/reclaim` returns the room's host key so a new browser can take over. `{"rotate": true}` also replaces the key, so a lost or shared device is locked out.
 - **One voice in the shared catalogue.** All of one account's rooms count as a single voter (see DATABASE.md), which stops one person from confirming their own lookups with many rooms.
 - **Remote control.** Open **Remote** beside a kept room in the account menu to skip the current song, pause/resume the playback station, and add jukebox requests from a phone. The playback browser remains responsible for audio and provider credentials; the remote never takes over or starts another player.
@@ -62,7 +62,8 @@ Guests never need an account. In the dressing room on their phone (**Your charac
 | `NEON_AUTH_BASE_URL` | none | Neon Auth URL (https). |
 | `PUBLIC_URL` | request host | The address browsers use; sent upstream as the origin, and allowed for cookie-authenticated writes. |
 | `TRUST_PROXY` | off | Trust `X-Forwarded-*` headers. |
-| `OWNED_ROOM_DAYS` | 30 | Life of a kept room. |
+| `OWNED_ROOM_DAYS` | none | Optional: end a kept room this many days after its last use. Unset, kept rooms stay until the host lets them go. |
+| `MAX_KEPT_ROOMS` | 50 | Rooms one account can keep at once. |
 | `WARDROBE_SAVE_MS` | 60000 | How often signed-in guests' unlocks are saved to their account. |
 
 ## Safety notes

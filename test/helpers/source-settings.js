@@ -5,6 +5,8 @@
 async function openSourceSettings(page) {
   const details = page.locator('#sp details.source-settings');
   await details.waitFor({ state: 'attached' });
+  // A working source lives in the Music tab; setup that is still needed sits above the tabs.
+  if (await details.evaluate((el) => !!el.closest('#tab-music'))) await page.click('#tabbtn-music');
   if (!(await details.evaluate((el) => el.open))) {
     await details.locator(':scope > summary').click();
   }

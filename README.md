@@ -25,9 +25,21 @@ Guests dress their character on their phone (**Your character on the TV**). Ever
 
 The TV background changes with every song: one of a dozen animated scenes, coloured from the album art or the genres. Songs without artwork get a generated sleeve.
 
-### House picks
+### The host screen
 
-A room can play before anyone has joined. In the host page's **House picks** card, choose up to four genres, moods or eras and up to six artists, and turn it on: the music starts with no guest (and no pretend guest). By default the house steps aside as soon as a real guest joins and comes back if the room empties; choose "keep playing as one more listener" to blend it with the guests. The house is never shown as a person and is not counted as a listener.
+The host page keeps **Now playing** (and the YouTube video, when YouTube is the source) in a column on the left that never moves. Everything else is in four tabs beside it: **Up next** (jukebox requests and the queue), **Music** (house music, playlists and the music source), **Guests** (who is in the room, adding someone by hand, blocked songs and artists) and **Settings** (sharing, the night in review, tuning, duels, fairness, the room log and session notes). Changes in the Music tab save as you make them.
+
+### House music
+
+A room can play before anyone has joined. In the **Music** tab, choose what the room plays:
+
+- **Guests' picks only**: no house music; the room plays only what guests pick.
+- **Play a playlist**: the room plays its playlist, and guests' tastes decide the order (songs a guest names are added). Switch on **Also play similar songs** to add songs in the genres found in the playlist; turn off any genre you don't want. Playlist songs come round again once half the list has played.
+- **Play a style**: up to four genres, moods or eras and up to six artists. It steps aside when a guest joins and comes back when the room empties, or keeps playing as one more listener.
+
+A sentence at the top always says what is playing and why. The house is never shown as a person and is not counted as a listener.
+
+Signed-in hosts keep a library of playlists in their account and choose which one plays in each room (**Play in this room**). Without an account, a room keeps one playlist.
 
 ### Duels
 

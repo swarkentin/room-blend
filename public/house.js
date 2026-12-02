@@ -1,12 +1,19 @@
-// House music: what the room plays on the host's behalf, in one card with one question, "What should the room play?"
+// The host's Music tab: what the room plays on the host's behalf, and the host's playlists. Everything saves as it changes.
+//
+// House music, one choice:
 //   Guests' picks only  - no house music; the room plays only what guests pick (nothing until someone joins).
-//   Our playlist        - only the host's playlist (plus songs guests name); the guests' tastes decide the order.
-//   Our style           - genres and artists the host picks, optionally with a playlist mixed in; it can step aside when guests
-//                         arrive or keep playing as one more listener.
-// A sentence at the top says what is playing now and why. The house is never shown or counted as a person.
+//   Play a playlist     - the playlist the room has; guests' tastes decide the order and songs they name are added.
+//                         "Also play similar songs" adds songs in the genres found in the playlist (the host can drop any).
+//   Play a style        - genres and artists the host picks; it can step aside when guests arrive or keep playing with them.
+// A sentence says what is playing now and why. The house is never shown or counted as a person.
+//
+// Playlists: signed-in hosts keep a library in their account (any of it can play in any of their rooms); without an account the
+// room keeps one playlist. The open playlist is edited in place and saved a moment after each change.
 // Mounts into #house-mount on the host page; the room view arrives through RoomBlendHouse.update(st).
 (function () {
   'use strict';
+  var C = window.CONFIG || {};
+  var SAVE_MS = 600;
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   var state = null, ui = null;
 
@@ -19,26 +26,32 @@
   }
   function quoted(s) { return '“' + s + '”'; }
   function list(items) { return items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1]; }
-  function styleWords(genres, artists, playlist) {
-    return list(genres.concat(artists, playlist ? ['songs from ' + quoted(playlist.name)] : []));
-  }
+  function songs(n) { return n + (n === 1 ? ' song' : ' songs'); }
 
-  // What the room is doing, in one or two plain sentences, from the settings (saved or being edited) and who is here.
+  // What the room is doing, in one or two plain sentences, from the settings on screen and who is here.
+  // s: { use: 'off'|'playlist'|'style', playlist: {name, count}|null, similar, found: [genres], skip: [genres], genres, artists, mode }
   function explain(s, listeners) {
     var who = names(listeners), many = listeners.length > 1;
+    var tastes = who + (many ? '’s tastes decide' : '’s taste decides');
     if (s.use === 'off') {
       return listeners.length ? 'The room plays what ' + who + (many ? ' pick.' : ' picks.') + ' No house music.'
-        : 'Nothing plays yet: there are no guests and no house music. Choose a playlist or a style so music starts before anyone joins.';
+        : 'Nothing plays yet: there are no guests and no house music. Play a playlist or a style so music starts before anyone joins.';
     }
     if (s.use === 'playlist') {
-      if (!s.playlist) return 'Add songs to the playlist below, then save, and the room will play it.';
-      var head = 'The room plays only ' + quoted(s.playlist.name) + ' (' + s.playlist.count + (s.playlist.count === 1 ? ' song' : ' songs') + '). ';
-      return head + (listeners.length
-        ? who + (many ? '’s tastes decide' : '’s taste decides') + ' which of its songs come next, and any song a guest names is added.'
+      if (!s.playlist || !s.playlist.count) return 'Add songs to a playlist below and the room starts playing it.';
+      var name = quoted(s.playlist.name) + ' (' + songs(s.playlist.count) + ')';
+      var like = (s.found || []).filter(function (g) { return (s.skip || []).indexOf(g) < 0; });
+      if (s.similar) {
+        var head = 'The room plays ' + name + ' and similar songs' + (like.length ? ' (' + list(like) + ')' : '') + '. ';
+        return head + (listeners.length ? tastes + ' the order, and any song a guest names is added.' : 'Nobody is here yet; when guests arrive, their tastes decide the order.')
+          + ' Playlist songs come round again once half the list has played.';
+      }
+      return 'The room plays only ' + name + '. ' + (listeners.length
+        ? tastes + ' which of its songs come next, and any song a guest names is added.'
         : 'Nobody is here yet, so it plays the list in a shuffled order. When guests arrive, their tastes decide what comes next.');
     }
-    var what = styleWords(s.genres, s.artists, s.mix ? s.playlist : null);
-    if (!what) return 'Pick at least one genre or artist below, then save, and the room will play that style.';
+    var what = list((s.genres || []).concat(s.artists || []));
+    if (!what) return 'Pick at least one genre or artist below and the room plays that style.';
     if (s.mode === 'always') {
       return 'The room blends the house style (' + what + ') with ' + (listeners.length ? who + '’s picks, as if the house were one more guest.' : 'what guests pick, once they arrive. Until then it plays the house style.');
     }
@@ -46,33 +59,51 @@
       ? 'The house style is resting while guests are here: the room plays what ' + who + (many ? ' pick.' : ' picks.') + ' It comes back when the room empties.'
       : 'Nobody is here, so the room plays the house style: ' + what + '. When guests arrive, it steps aside for their picks.';
   }
+  // The short line under Now playing.
+  function brief(s, playing) {
+    if (s.use === 'off') return 'House music: off.';
+    if (s.use === 'playlist') return s.playlist && s.playlist.count ? 'House music: ' + quoted(s.playlist.name) + (s.similar ? ' and similar songs' : '') + '.' : 'House music: no playlist yet.';
+    if (!(s.genres || []).length && !(s.artists || []).length) return 'House music: no style picked yet.';
+    return 'House music: your style' + (playing ? '' : ', resting while guests are here') + '.';
+  }
 
   function build(box) {
     var H = window.RoomBlendHost, UI = window.RoomBlendUI, E = window.RoomBlendPlaylistEditor;
     if (!H || !UI || !UI.chipPicker || !E) return null;
-    var det = el('details', 'panel secondary house'); det.id = 'house';
-    var sum = el('summary', null, 'House music'); var badge = el('span', 'house-badge', ''); sum.appendChild(badge); det.appendChild(sum);
-    var body = el('div', 'house-body'); det.appendChild(body);
+    var http = UI.http;
+    var u = { picked: [], artists: [], skip: [], pending: 0, shown: '', plShown: '', signedIn: false, library: [], room: null, editing: null, plTimer: null, setTimer: null };
 
-    var now = el('p', 'house-now'); now.id = 'house-now'; now.setAttribute('role', 'status'); now.setAttribute('aria-live', 'polite');
-    body.appendChild(now);
+    // ================= House music =================
+    var card = el('section', 'panel house'); card.id = 'house'; card.setAttribute('aria-labelledby', 'house-h');
+    var head = el('div', 'sec-h'); var h2 = el('h2', null, 'House music'); h2.id = 'house-h';
+    var status = el('span', 'meta house-status'); status.id = 'house-status'; status.setAttribute('role', 'status');
+    head.append(h2, status); card.appendChild(head);
+    var now = el('p', 'house-now'); now.id = 'house-now'; now.setAttribute('aria-live', 'polite');
+    card.appendChild(now);
 
-    // ---- the question ----
-    var fsUse = el('fieldset', 'house-use'); fsUse.appendChild(el('legend', null, 'What should the room play?'));
+    var fsUse = el('fieldset', 'house-use'); fsUse.appendChild(el('legend', 'sr', 'What should the room play?'));
+    var seg = el('div', 'seg'); fsUse.appendChild(seg);
     var radios = {};
-    [['off', 'Guests’ picks only', 'No house music. Nothing plays until someone joins.'],
-     ['playlist', 'Our playlist, shaped by guests', 'Only your playlist. Guests’ tastes decide the order, and songs they name are added.'],
-     ['style', 'Our style', 'Genres and artists you pick, with a playlist mixed in if you like.']].forEach(function (o) {
+    [['off', 'Guests’ picks only'], ['playlist', 'Play a playlist'], ['style', 'Play a style']].forEach(function (o) {
       var r = el('input'); r.type = 'radio'; r.name = 'house-use'; r.value = o[0]; r.id = 'house-use-' + o[0];
-      var lab = el('label', 'house-choice'); lab.setAttribute('for', r.id);
-      var text = el('span', 'house-choice-text'); text.append(el('strong', null, o[1]), el('span', 'hint', o[2]));
-      lab.append(r, text); fsUse.appendChild(lab); radios[o[0]] = r;
-      r.addEventListener('change', function () { dirty(); showSections(); });
+      var lab = el('label', 'seg-opt'); lab.setAttribute('for', r.id); lab.append(r, el('span', null, o[1]));
+      seg.appendChild(lab); radios[o[0]] = r;
+      r.addEventListener('change', function () { showSections(); changed(); });
     });
-    body.appendChild(fsUse);
+    card.appendChild(fsUse);
 
-    // ---- "Our style": genres, artists, a playlist mixed in, and when ----
-    var styleSec = el('div', 'house-style'); styleSec.id = 'house-style';
+    // Play a playlist: which one, and whether similar songs join it.
+    var plOpts = el('div', 'house-opts'); plOpts.id = 'house-playlist-opts';
+    var plNow = el('p', 'house-plnow'); plNow.id = 'house-plnow';
+    var similar = el('input'); similar.type = 'checkbox'; similar.id = 'house-similar';
+    var simLabel = el('label', 'switch'); simLabel.setAttribute('for', 'house-similar'); simLabel.append(similar, el('span', null, 'Also play similar songs'));
+    var foundBox = el('div', 'house-found'); foundBox.id = 'house-found';
+    plOpts.append(plNow, simLabel, foundBox);
+    similar.addEventListener('change', function () { showSections(); changed(); });
+    card.appendChild(plOpts);
+
+    // Play a style: genres, artists, and what happens when guests come.
+    var styleSec = el('div', 'house-opts house-style'); styleSec.id = 'house-style';
     var fs = el('fieldset'); fs.appendChild(el('legend', null, 'Genres, moods and eras, up to 4'));
     var pickerBox = el('div', 'chips'); pickerBox.id = 'house-picker'; fs.appendChild(pickerBox); styleSec.appendChild(fs);
     var artistsBox = el('fieldset'); artistsBox.appendChild(el('legend', null, 'Artists, up to 6 (optional)'));
@@ -80,47 +111,84 @@
     var addBtn = el('button', 'btn', 'Add'); addBtn.type = 'button';
     var artistList = el('div', 'house-artists');
     var row = el('div', 'row'); row.append(artistInput, addBtn); artistsBox.append(row, artistList); styleSec.appendChild(artistsBox);
-    var mix = el('input'); mix.type = 'checkbox'; mix.id = 'house-mix';
-    var mixLabel = el('label', 'house-on'); mixLabel.setAttribute('for', 'house-mix'); mixLabel.append(mix, document.createTextNode(' Mix in a playlist'));
-    styleSec.appendChild(mixLabel);
     var modeLabel = el('label', 'house-mode', 'When guests are here: ');
     var mode = el('select'); mode.id = 'house-mode';
     [['alone', 'step aside for their picks'], ['always', 'keep playing as one more listener']].forEach(function (o) { var op = el('option', null, o[1]); op.value = o[0]; mode.appendChild(op); });
     modeLabel.appendChild(mode); styleSec.appendChild(modeLabel);
-    body.appendChild(styleSec);
+    mode.addEventListener('change', changed);
+    card.appendChild(styleSec);
+    box.appendChild(card);
 
-    // ---- the playlist, for "Our playlist" and a mixed-in one ----
-    var plSec = el('div', 'house-playlist'); plSec.id = 'house-playlist';
-    plSec.appendChild(el('h3', 'house-sub', 'Your playlist'));
-    var editor = E.create(function () { dirty(); });
-    plSec.appendChild(editor.el);
-    body.appendChild(plSec);
+    // ================= Playlists =================
+    var plCard = el('section', 'panel playlists'); plCard.id = 'playlists'; plCard.setAttribute('aria-labelledby', 'pl-h');
+    var plHead = el('div', 'sec-h'); var plH = el('h2', null, 'Playlists'); plH.id = 'pl-h';
+    var plStatus = el('span', 'meta'); plStatus.id = 'pl-status'; plStatus.setAttribute('role', 'status');
+    plHead.append(plH, plStatus); plCard.appendChild(plHead);
+    var cols = el('div', 'pl-cols');
+    var side = el('div', 'pl-side');
+    var lib = el('ul', 'pl-lib'); lib.id = 'pl-library'; lib.setAttribute('aria-label', 'Your playlists');
+    var newBtn = el('button', 'btn small', '+ New playlist'); newBtn.type = 'button'; newBtn.id = 'pl-new';
+    var where = el('p', 'hint pl-where');
+    side.append(lib, newBtn, where);
+    var main = el('div', 'pl-main');
+    var edHead = el('div', 'pl-edhead');
+    var playBtn = el('button', 'btn small primary', 'Play in this room'); playBtn.type = 'button'; playBtn.id = 'pl-play';
+    var delBtn = el('button', 'btn small ghost', 'Delete'); delBtn.type = 'button'; delBtn.id = 'pl-delete';
+    var playingTag = el('span', 'pl-playing', 'Playing in this room'); playingTag.id = 'pl-playing';
+    edHead.append(playingTag, playBtn, delBtn);
+    var editor = E.create(function () { editorChanged(); });
+    main.append(edHead, editor.el);
+    cols.append(side, main); plCard.appendChild(cols);
+    box.appendChild(plCard);
 
-    var save = el('button', 'btn primary', 'Save'); save.type = 'button'; save.id = 'house-save';
-    var status = el('p', 'hint'); status.id = 'house-status'; status.setAttribute('role', 'status');
-    body.append(save, status);
-    box.appendChild(det);
-    det.addEventListener('toggle', function () { if (!det.open) editor.stopPreview(); });
-
-    var u = { det: det, badge: badge, now: now, radios: radios, mix: mix, mode: mode, editor: editor, picked: [], artists: [], dirty: false, shown: '', plShown: '', status: status };
+    // ---------- shared ----------
     function use() { return radios.playlist.checked ? 'playlist' : radios.style.checked ? 'style' : 'off'; }
+    function roomPl() { return u.room; } // {id, name, count} of the room's playlist, as the room last told us (or as just saved)
+    function settings() {
+      var pl = roomPl(), h = (state && state.house) || {};
+      return { use: use(), playlist: pl, similar: similar.checked, found: h.found || [], skip: u.skip, genres: u.picked, artists: u.artists, mode: mode.value };
+    }
+    function explainNow() {
+      var s = settings(), h = (state && state.house) || {};
+      now.textContent = explain(s, h.listeners || []);
+      var line = document.getElementById('now-house'); if (line) line.textContent = brief(s, !!h.playing);
+      plNow.textContent = s.playlist ? 'Playing ' + quoted(s.playlist.name) + ' · ' + songs(s.playlist.count) + '. ' + (u.signedIn ? 'Open another below and choose “Play in this room” to switch.' : 'Edit it below; changes save as you go.') : 'No playlist yet. Make one below.';
+    }
     function showSections() {
+      plOpts.hidden = use() !== 'playlist';
       styleSec.hidden = use() !== 'style';
-      plSec.hidden = !(use() === 'playlist' || (use() === 'style' && mix.checked));
+      foundBox.hidden = !similar.checked;
       explainNow();
     }
-    function dirty() { u.dirty = true; status.textContent = ''; explainNow(); }
-    // The sentence follows what is on screen, so the host sees what saving would do; unsaved changes say so.
-    function explainNow() {
-      var pl = editor.get();
-      var s = { use: use(), genres: u.picked.slice(), artists: u.artists.slice(), mix: mix.checked, mode: mode.value, playlist: pl ? { name: pl.name, count: pl.songs.length } : null };
-      now.textContent = explain(s, (state && state.house && state.house.listeners) || []) + (u.dirty ? ' (Not saved yet.)' : '');
+    function setStatus(t) { status.textContent = t; }
+    var saving = 0;
+    async function post(body) {
+      saving++; setStatus('Saving…');
+      var r = await http('POST', '/api/rooms/' + H.code + '/host/house', body, H.headers);
+      saving--;
+      if (!saving) setStatus(r.ok ? '✓ Saved' : 'Could not save. Check the connection.');
+      return r.ok;
     }
+
+    // ---------- house settings: save a moment after each change ----------
+    function settingsBody() {
+      var c = use(), b = { use: c === 'off' ? undefined : c, genres: u.picked.slice(), artists: u.artists.slice(), mode: mode.value, skip: u.skip.slice(), similar: similar.checked };
+      if (c === 'off') b.enabled = false;
+      else if (c === 'playlist') { b.enabled = true; b.playlistOn = true; }
+      else { b.enabled = true; b.playlistOn = false; }
+      return b;
+    }
+    function changed() {
+      u.pending++; explainNow(); setStatus('Saving…');
+      clearTimeout(u.setTimer);
+      u.setTimer = setTimeout(async function () { await post(settingsBody()); u.setTimer = null; u.pending = 0; u.shown = ''; }, SAVE_MS);
+    }
+
     function renderArtists() {
       artistList.replaceChildren();
       u.artists.forEach(function (a, i) {
         var b = el('button', 'chip', a + ' ×'); b.type = 'button'; b.setAttribute('aria-label', 'Remove ' + a);
-        b.addEventListener('click', function () { u.artists.splice(i, 1); renderArtists(); dirty(); });
+        b.addEventListener('click', function () { u.artists.splice(i, 1); renderArtists(); changed(); });
         artistList.appendChild(b);
       });
       addBtn.disabled = u.artists.length >= 6;
@@ -128,76 +196,188 @@
     function addArtist() {
       var v = artistInput.value.replace(/\s+/g, ' ').trim().slice(0, 60);
       if (!v || u.artists.length >= 6 || u.artists.some(function (a) { return a.toLowerCase() === v.toLowerCase(); })) { artistInput.value = ''; return; }
-      u.artists.push(v); artistInput.value = ''; renderArtists(); dirty();
+      u.artists.push(v); artistInput.value = ''; renderArtists(); changed();
     }
     addBtn.addEventListener('click', addArtist);
     artistInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addArtist(); } });
-    mix.addEventListener('change', function () { dirty(); showSections(); });
-    mode.addEventListener('change', dirty);
-
     // The shared chip picker marks chips by what is in `picked`; to show a saved pick it is "clicked" on, the way a host would.
-    u.rebuildPicker = function (genres) {
+    function rebuildPicker(genres) {
       pickerBox.replaceChildren(); u.picked = [];
-      var loading = true; // showing saved picks is not an edit: it must not clear "Saved." or mark the card unsaved
-      UI.chipPicker(pickerBox, u.picked, function () { if (!loading) dirty(); });
+      var loading = true; // showing saved picks is not an edit
+      UI.chipPicker(pickerBox, u.picked, function () { if (!loading) changed(); });
       genres.forEach(function (g) { var b = pickerBox.querySelector('button[data-g="' + String(g).replace(/"/g, '') + '"]'); if (b) b.click(); });
       loading = false;
-    };
-    u.renderArtists = renderArtists; u.showSections = showSections; u.explainNow = explainNow;
-    u.rebuildPicker([]); renderArtists(); radios.off.checked = true; u.dirty = false; showSections();
+    }
+    // The genres found in the playlist, each a toggle: on steers the similar songs, off is left out.
+    function renderFound() {
+      var found = ((state && state.house) || {}).found || [];
+      foundBox.replaceChildren();
+      if (!found.length) { foundBox.appendChild(el('p', 'hint', 'Its genres show here once the room knows its songs. Until then, similar songs follow its artists’ styles.')); return; }
+      foundBox.appendChild(el('p', 'hint', 'Similar songs come from the genres found in the playlist. Turn off any you don’t want.'));
+      var chips = el('div', 'chips');
+      found.forEach(function (g) {
+        var on = u.skip.indexOf(g) < 0;
+        var b = el('button', 'chip', g); b.type = 'button'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.setAttribute('data-g', g);
+        b.addEventListener('click', function () {
+          var i = u.skip.indexOf(g); if (i >= 0) u.skip.splice(i, 1); else u.skip.push(g);
+          renderFound(); changed();
+        });
+        chips.appendChild(b);
+      });
+      foundBox.appendChild(chips);
+    }
 
-    save.addEventListener('click', async function () {
-      var choice = use(), pl = editor.get();
-      if (choice === 'playlist' && !pl) { status.textContent = 'Add at least one song to the playlist first.'; return; }
-      if (choice === 'style' && !u.picked.length && !u.artists.length && !(mix.checked && pl)) { status.textContent = 'Pick at least one genre or artist first.'; return; }
-      save.disabled = true; status.textContent = 'Saving…';
-      try {
-        if (!(await editor.saveLibrary())) throw new Error('library');
-        // Everything is kept with the room whichever choice is made, so switching back later finds it as it was.
-        var body = { genres: u.picked.slice(), artists: u.artists.slice(), mode: mode.value, playlist: pl };
-        if (choice === 'off') body.enabled = false;
-        else if (choice === 'playlist') { body.enabled = true; body.playlistOn = true; body.only = true; }
-        else { body.enabled = true; body.only = false; body.playlistOn = mix.checked && !!pl; }
-        var r = await fetch('/api/rooms/' + H.code + '/host/house', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H.headers), body: JSON.stringify(body) });
-        if (!r.ok) throw new Error('save failed');
-        u.dirty = false; u.shown = ''; u.plShown = ''; editor.saved();
-        status.textContent = 'Saved.';
-        explainNow();
-      } catch (e) { status.textContent = 'Could not save. Try again.'; }
-      save.disabled = false;
+    // ---------- playlists ----------
+    function isRoomPl(p) { var r = roomPl(); return !!r && (p.id ? r.id === p.id : !r.id); }
+    function renderLibrary() {
+      lib.replaceChildren();
+      var items = [];
+      var r = roomPl();
+      if (u.signedIn) {
+        // A playlist kept only by this room (made before signing in, or with no library yet) is listed too.
+        if (r && !r.id) items.push({ id: null, name: r.name, count: r.count, roomOnly: true });
+        else if (u.editing && !u.editing.id) items.push({ id: null, name: editor.get().name, count: editor.get().songs.length, roomOnly: true });
+        u.library.forEach(function (p) { items.push({ id: p.id, name: p.name, count: p.count }); });
+      } else {
+        items.push(r ? { id: null, name: r.name, count: r.count, roomOnly: true } : { id: null, name: 'This room’s playlist', count: 0, roomOnly: true });
+      }
+      items.forEach(function (p) {
+        var li = el('li');
+        var b = el('button', 'pl-item'); b.type = 'button';
+        var on = u.editing && (u.editing.id || null) === (p.id || null);
+        b.setAttribute('aria-current', on ? 'true' : 'false');
+        b.append(el('span', 'pl-item-name', p.name), el('span', 'pl-item-meta', songs(p.count) + (isRoomPl(p) ? ' · playing here' : p.roomOnly ? ' · this room only' : '')));
+        b.addEventListener('click', function () { openPlaylist(p.id); });
+        li.appendChild(b); lib.appendChild(li);
+      });
+      newBtn.hidden = !u.signedIn;
+      where.textContent = u.signedIn ? 'Kept in your account, ready for any of your rooms.'
+        : C.auth ? 'Without an account, a room keeps one playlist. Sign in to keep several and use them in any of your rooms.' : 'This room keeps one playlist.';
+      // The editor's header: is the open playlist the one playing here?
+      var open = u.editing || { id: null };
+      var here = isRoomPl(open) && !!roomPl();
+      playingTag.hidden = !here;
+      playBtn.hidden = here || !u.signedIn; // without an account the one playlist is the room's
+      delBtn.hidden = !u.signedIn || !open.id;
+    }
+    async function loadLibrary() {
+      if (!C.auth) { u.signedIn = false; renderLibrary(); return; }
+      var r = await http('GET', '/api/me/playlists');
+      u.signedIn = r.ok; u.library = r.ok && r.data ? r.data.playlists || [] : [];
+      renderLibrary();
+    }
+    async function openPlaylist(id) {
+      if (!(await flushPlaylist())) return;
+      var pl = null;
+      if (id) {
+        var r = await http('GET', '/api/me/playlists/' + encodeURIComponent(id));
+        if (!r.ok) { plStatus.textContent = 'Could not open that playlist.'; return; }
+        pl = r.data.playlist;
+      } else {
+        var h = await http('GET', '/api/rooms/' + H.code + '/host/house', null, H.headers);
+        var full = h.ok && h.data && h.data.house && h.data.house.playlist;
+        pl = full && !full.id ? full : { id: null, name: 'House playlist', songs: [] };
+      }
+      u.editing = { id: pl.id || null };
+      editor.open(pl); renderLibrary();
+    }
+    // Save the open playlist: to the account library, and to the room too when it is the one playing here.
+    function editorChanged() {
+      plStatus.textContent = 'Saving…';
+      clearTimeout(u.plTimer);
+      u.plTimer = setTimeout(function () { flushPlaylist(); }, SAVE_MS);
+    }
+    var plSaving = null;
+    async function flushPlaylist() {
+      if (!u.plTimer) return plSaving ? plSaving : true;
+      clearTimeout(u.plTimer); u.plTimer = null;
+      plSaving = (async function () {
+        var pl = editor.get(), ok = true;
+        if (pl.id) {
+          var r = await http('PUT', '/api/me/playlists/' + encodeURIComponent(pl.id), { name: pl.name, songs: pl.songs });
+          ok = r.ok;
+          u.library.forEach(function (p) { if (p.id === pl.id) { p.name = pl.name; p.count = pl.songs.length; } });
+        }
+        // The room's own playlist (no account id) is always the room's; a library one updates the room too when it is playing here.
+        if (ok && (!pl.id || isRoomPl(pl))) ok = await setRoomPlaylist(pl, false);
+        plStatus.textContent = ok ? '✓ Saved' : 'Could not save. Check the connection.';
+        renderLibrary();
+        return ok;
+      })();
+      var ok = await plSaving; plSaving = null; return ok;
+    }
+    // Make `pl` the room's playlist. play: also switch the room to "Play a playlist".
+    async function setRoomPlaylist(pl, play) {
+      var body = { playlist: pl.songs.length ? pl : null };
+      if (play) { radios.playlist.checked = true; showSections(); Object.assign(body, settingsBody()); }
+      u.room = pl.songs.length ? { id: pl.id || null, name: pl.name, count: pl.songs.length } : null;
+      u.plShown = JSON.stringify(u.room);
+      explainNow();
+      return post(body);
+    }
+    playBtn.addEventListener('click', async function () {
+      if (!(await flushPlaylist())) return;
+      var pl = editor.get();
+      if (!pl.songs.length) { plStatus.textContent = 'Add some songs first.'; return; }
+      await setRoomPlaylist(pl, true); renderLibrary();
+    });
+    newBtn.addEventListener('click', async function () {
+      if (!(await flushPlaylist())) return;
+      var r = await http('POST', '/api/me/playlists', { name: 'New playlist', songs: [] });
+      if (!r.ok) { plStatus.textContent = (r.data && r.data.error) || 'Could not make a new playlist.'; return; }
+      u.library.unshift({ id: r.data.playlist.id, name: 'New playlist', count: 0 });
+      u.editing = { id: r.data.playlist.id };
+      editor.open({ id: r.data.playlist.id, name: 'New playlist', songs: [] }); renderLibrary();
+      var name = document.getElementById('pl-name'); if (name) { name.focus(); name.select(); }
+      plStatus.textContent = 'Name it, then add songs.';
+    });
+    delBtn.addEventListener('click', async function () {
+      var pl = editor.get();
+      if (!pl.id || !confirm('Delete “' + pl.name + '” from your account? A room already playing it keeps its copy.')) return;
+      clearTimeout(u.plTimer); u.plTimer = null;
+      var r = await http('DELETE', '/api/me/playlists/' + encodeURIComponent(pl.id));
+      plStatus.textContent = r.ok ? 'Deleted.' : 'Could not delete it.';
+      if (!r.ok) return;
+      u.library = u.library.filter(function (p) { return p.id !== pl.id; });
+      var next = roomPl() ? roomPl().id : (u.library[0] && u.library[0].id) || null;
+      u.editing = null; await openPlaylist(next);
+    });
+
+    u.sync = function () {
+      var h = state.house;
+      var c = !h.enabled ? 'off' : h.use === 'playlist' ? 'playlist' : 'style';
+      if (!u.pending && !u.setTimer) {
+        var sig = JSON.stringify([c, h.genres, h.artists, h.mode, h.similar, h.skip]);
+        if (sig !== u.shown) {
+          u.shown = sig;
+          radios[c].checked = true; similar.checked = !!h.similar; mode.value = h.mode || 'alone';
+          u.artists = (h.artists || []).slice(); u.skip = (h.skip || []).slice();
+          rebuildPicker(h.genres || []); renderArtists();
+        }
+      }
+      // The room's playlist (only its name and size come with the live view).
+      var plSig = JSON.stringify(h.playlist || null);
+      if (plSig !== u.plShown && !u.plTimer && !plSaving) {
+        u.plShown = plSig; u.room = h.playlist ? { id: h.playlist.id || null, name: h.playlist.name, count: h.playlist.count } : null;
+        // Show the room's playlist in the editor unless the host is working on another one.
+        if (!u.editing || isRoomPl(u.editing) || (!u.editing.id && !u.signedIn)) openPlaylist(u.room ? u.room.id : (u.editing && u.editing.id) || null);
+        else renderLibrary();
+      }
+      renderFound(); showSections();
+    };
+    rebuildPicker([]); renderArtists(); radios.off.checked = true; showSections();
+    loadLibrary().then(function () {
+      if (u.editing) return;
+      // Open what the room plays; a signed-in host with nothing set yet starts on their newest playlist.
+      openPlaylist(roomPl() ? roomPl().id : u.signedIn && u.library.length ? u.library[0].id : null);
     });
     return u;
   }
 
-  function choiceOf(h) { return !h.enabled ? 'off' : h.only && h.playlistOn && h.playlist ? 'playlist' : 'style'; }
   async function sync() {
     if (!ui || !state || !state.house) return;
-    var h = state.house, c = choiceOf(h);
-    ui.badge.textContent = c === 'off' ? ' · guests only' : c === 'playlist' ? ' · your playlist' + (h.playing ? ', playing' : '') : ' · your style' + (h.playing ? ', playing' : '');
-    ui.badge.className = 'house-badge' + (c !== 'off' ? ' on' : '');
-    if (ui.dirty) { ui.explainNow(); return; } // never overwrite what the host is in the middle of editing
-    var sig = JSON.stringify([h.enabled, h.only, h.playlistOn, h.genres, h.artists, h.mode]);
-    if (sig !== ui.shown) {
-      ui.shown = sig;
-      ui.radios[c].checked = true;
-      ui.mix.checked = !!(h.playlistOn && h.playlist && !h.only);
-      ui.mode.value = h.mode || 'alone';
-      ui.artists = (h.artists || []).slice(); ui.rebuildPicker(h.genres || []); ui.renderArtists();
-      ui.dirty = false; ui.showSections();
-    }
-    // The live view carries only the playlist's name and size; its songs come from the room when it changes.
-    var plSig = JSON.stringify(h.playlist);
-    if (plSig !== ui.plShown) {
-      ui.plShown = plSig;
-      if (!h.playlist) ui.editor.load(null);
-      else {
-        var r = await window.RoomBlendUI.http('GET', '/api/rooms/' + window.RoomBlendHost.code + '/host/house', null, window.RoomBlendHost.headers);
-        if (r.ok && r.data && r.data.house && !ui.dirty) ui.editor.load(r.data.house.playlist);
-      }
-    }
-    ui.explainNow();
+    ui.sync();
   }
-
   function scan() {
     var m = document.getElementById('house-mount');
     if (!m || m.getAttribute('data-ready')) return;

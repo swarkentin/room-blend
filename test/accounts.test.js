@@ -3,9 +3,9 @@
 // A fake auth provider stands in for Neon Auth: the cookie "neon-auth=<id>" signs that user in.
 process.env.DATABASE_URL = 'memory://accounts-test';
 process.env.SESSION_SECRET = 'test-secret-for-accounts-0123456789abcdef';
-process.env.OWNED_ROOM_DAYS = '30';
 // This suite creates more rooms than the production per-IP hourly allowance.
 process.env.ROOMS_PER_IP_HOUR = '40';
+process.env.MAX_KEPT_ROOMS = '3';
 const http = require('http');
 const assert = require('assert');
 const App = require('../server.js');
@@ -75,7 +75,7 @@ const newRoom = async (who) => { const r = (await req('POST', '/api/rooms', unde
   const bobs = await newRoom(); await c(bobs.code, bobs.H, 'bob');
   const mine = (await req('GET', '/api/me/rooms', null, as('ann'))).json.rooms;
   assert.deepStrictEqual(mine.map((r) => r.code).sort(), [a.code, a2.code, automatic.code].sort());
-  assert.ok(mine.every((r) => r.expiresAt > Date.now() + 29 * 86400000), 'kept rooms show their longer life');
+  assert.ok(mine.every((r) => r.expiresAt === null), 'kept rooms show no end date: they stay until let go');
   ok('"My rooms" lists only the signed-in account\'s rooms');
 
   // ---- remote host console ----
@@ -132,7 +132,11 @@ const newRoom = async (who) => { const r = (await req('POST', '/api/rooms', unde
   await App.restartForTest();
   assert.ok(rooms.has(a.code), 'a kept room outlives the 24-hour limit');
   assert.ok(!rooms.has(anon.code), 'an anonymous room does not');
-  ok('kept rooms live 30 days; anonymous rooms 24 hours');
+  for (const r of await store.loadRooms(0)) if (r.code === a.code) await store.upsertRoom({ ...r, touchedAt: Date.now() - 400 * 86400000 });
+  await App.restartForTest();
+  assert.ok(rooms.has(a.code), 'a kept room is still there a year later: it stays until the host lets it go');
+  assert.strictEqual((await req('GET', '/api/me/rooms', null, as('ann'))).json.rooms.find((r) => r.code === a.code).expiresAt, null);
+  ok('kept rooms stay until let go; anonymous rooms last 24 hours');
 
   // ---- release ----
   assert.strictEqual((await c(a.code, { 'x-host-key': rot.hostKey }, 'ann', 'DELETE')).json.owned, false);
@@ -189,6 +193,18 @@ const newRoom = async (who) => { const r = (await req('POST', '/api/rooms', unde
   assert.deepStrictEqual(hv.house.playlist, { id: plId, name: 'Friday patio, late', count: 3 });
   assert.ok(['Schism', 'So What', 'Hurt'].includes(hv.now.track.title), 'the room plays from the playlist: ' + hv.now.track.title);
   ok('a library playlist set on a room plays from it; the host reads the whole list, the live view carries only its name and size');
+
+  // ---- an account keeps only so many rooms (MAX_KEPT_ROOMS, 3 here) ----
+  const capRooms = [];
+  for (let i = 0; i < 4; i++) capRooms.push(await newRoom('cap'));
+  const capKept = (await req('GET', '/api/me/rooms', null, as('cap'))).json.rooms.map((r) => r.code);
+  assert.strictEqual(capKept.length, 3, 'a fourth room made while signed in is not kept');
+  const extra = capRooms.find((r) => !capKept.includes(r.code));
+  const refused = await req('POST', `/api/rooms/${extra.code}/host/claim`, {}, { ...extra.H, ...as('cap') });
+  assert.strictEqual(refused.status, 409); assert.ok(/You keep 3 rooms already/.test(refused.json.error));
+  await req('DELETE', `/api/rooms/${capRooms[0].code}/host/claim`, undefined, { ...capRooms[0].H, ...as('cap') });
+  assert.strictEqual((await req('POST', `/api/rooms/${extra.code}/host/claim`, {}, { ...extra.H, ...as('cap') })).json.owned, true);
+  ok('an account keeps at most MAX_KEPT_ROOMS rooms; letting one go makes room for another');
 
   console.log(`\n${passed} account tests passed`);
   App.server.close(); setTimeout(() => process.exit(0), 50).unref();

@@ -70,6 +70,9 @@ interface BuildOptions {
   keep?: Array<Pick<QueueItem, 'track' | 'mode' | 'owner'>>;
   /** A small, chosen catalogue (a house playlist): cycle rather than go quiet. */
   loop?: boolean;
+  /** House playlist songs mixed with other music: each is held back only while among the last `repeatAfter` of them played. */
+  repeatable?: Set<string> | string[];
+  repeatAfter?: number;
   lastPrimary?: string;
   prevPrimary?: string;
   seed?: number;

@@ -81,6 +81,7 @@ const sub = http.createServer((req, res) => {
     host.on('pageerror', (e) => errors.push(e.message)); host.on('console', (m) => { if (m.type() === 'error' && !/fonts|ERR_|Failed to load resource|qrcode/.test(m.text())) errors.push(m.text()); });
     await host.route(/^https:\/\//, (r) => r.abort());
     const addGuest = async (name, genres) => {
+      await host.click('#tabbtn-guests');
       const guestDetails = host.locator('details:has(#add-form)');
       if (!(await guestDetails.evaluate((el) => el.open))) await guestDetails.locator('summary').click();
       await host.fill('#g-name', name);
