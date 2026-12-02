@@ -33,4 +33,29 @@ assert.strictEqual(CS.pick('same', ['aurora']), CS.pick('same', ['aurora'])); ok
 const motifs = new Set(Array.from({ length: 200 }, (_, i) => CS.motifFor({ title: 'Title ' + i, artist: 'A' })));
 assert.strictEqual(motifs.size, CS.MOTIFS.length); ok('songs without artwork get one of ' + CS.MOTIFS.length + ' sleeve designs');
 assert.strictEqual(CS.motifFor(song), CS.motifFor(Object.assign({}, song))); ok('and the same song always gets the same sleeve');
+// ---- holidays ----
+assert.strictEqual(CS.holidayOf({ genres: ['christmas', 'pop'] }), 'christmas'); assert.strictEqual(CS.holidayOf({ genres: ['pop', 'halloween'] }), 'halloween'); assert.strictEqual(CS.holidayOf({ genres: ['rock'] }), '');
+ok('a song is a holiday song when it is tagged with the holiday, whatever else it is');
+const hue = (hex) => CS.hexToHsl(hex)[0], near = (h, target, tol) => Math.min(Math.abs(h - target), 360 - Math.abs(h - target)) <= tol;
+for (let i = 0; i < 40; i++) {
+  const xm = CS.palette({ id: 'x' + i, title: 'Carol ' + i, genres: ['christmas', 'pop'] });
+  const hues = [xm.a, xm.b, xm.c].map(hue);
+  assert.ok(hues.some((h) => near(h, 355, 25)) && hues.some((h) => near(h, 150, 30)), 'Christmas red and green: ' + JSON.stringify(xm));
+  assert.ok(CS.hexToHsl(xm.bg)[2] < 12, 'a deep background ' + xm.bg);
+  const hw = CS.palette({ id: 'h' + i, title: 'Boo ' + i, genres: ['halloween', 'metal'] });
+  assert.ok([hw.a, hw.b, hw.c].map(hue).some((h) => near(h, 25, 20)), 'Halloween orange: ' + JSON.stringify(hw));
+}
+ok('holiday songs get holiday colours (Christmas red and green, Halloween orange) even when they are also pop or metal');
+const xmasNames = CS.HOLIDAY_NAMES.christmas, halNames = CS.HOLIDAY_NAMES.halloween;
+assert.ok(xmasNames.length >= 3 && halNames.length >= 3 && [...xmasNames, ...halNames].every((x) => !CS.NAMES.includes(x)));
+const hr = [];
+for (let i = 0; i < 60; i++) { const x = CS.pick('carol-' + i, hr, null, 'christmas'); assert.ok(xmasNames.includes(x) && x !== hr[hr.length - 1], x); hr.push(x); }
+assert.strictEqual(new Set(hr).size, xmasNames.length);
+for (let i = 0; i < 200; i++) assert.ok(CS.NAMES.includes(CS.pick('song-' + i, [])));
+ok('Christmas songs cycle through the Christmas scenes without repeating one twice in a row; everyday songs never get a holiday scene');
+// Every scene draws at any moment and size without errors (a recording stand-in for the canvas).
+const fakeCtx = () => new Proxy({}, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' && k.startsWith('create')) ? () => ({ addColorStop() {} }) : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+for (const name of [...CS.NAMES, ...xmasNames, ...halNames]) for (const [w, h] of [[1920, 1080], [390, 844]]) for (const t of [0, 40, 3600]) CS.still({ width: w, height: h, getContext: fakeCtx }, name, CS.palette({ genres: ['christmas'] }), t, 0.6);
+ok('all ' + (CS.NAMES.length + xmasNames.length + halNames.length) + ' scenes draw at the start, after a minute and after an hour, on a TV and a phone');
+
 console.log(n + ' cast scene checks passed');

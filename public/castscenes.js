@@ -3,6 +3,7 @@
 // (from the album art when the browser can read it, otherwise from the genres, nudged per song so two
 // rock songs in a row still differ), and a long song changes scene part-way through.
 // Songs without artwork get a generated sleeve instead of an empty box.
+// Holiday songs (tagged christmas or halloween) get holiday colours and one of that holiday's own scenes instead.
 // Works in the browser (window.CastScenes) and in Node (tests, for the pure parts).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -53,8 +54,13 @@
     [/reggae|ska|dancehall|afro|latin|salsa|cumbia|reggaeton|world/, ['#06d6a0', '#ffd166', '#ef476f']],
     [/classical|orchestra|opera|soundtrack|score/, ['#caa8f5', '#f2d0a4', '#7fb7be']],
     [/pop|k-?pop|j-?pop/, ['#ff70a6', '#70d6ff', '#ffd670']],
-    [/holiday|christmas/, ['#e63946', '#2a9d8f', '#f1faee']],
   ];
+  // Holiday songs take holiday colours whatever else they are tagged (a "christmas, pop" song is Christmas first).
+  var HOLIDAY_COLOURS = {
+    // [three accents, background]: the background is fixed (pine, winter night, purple-black) so the season reads at a glance.
+    christmas: [[['#e63946', '#2fa36b', '#f4c95d'], '#07170f'], [['#ff4d6d', '#3ddc97', '#ffe08a'], '#0a1322'], [['#d62839', '#23a55a', '#ffd166'], '#091a16']],
+    halloween: [[['#ff7a1a', '#9d4edd', '#a6e22e'], '#120a1a'], [['#ff8c42', '#7b2cbf', '#c3f73a'], '#0e0814']],
+  };
   var DEFAULT = ['#72dfd1', '#7776e8', '#ff9fb2'];
 
   /** Three accent colours and a deep background for a song: { a, b, c, bg }. Same song, same colours. */
@@ -62,9 +68,14 @@
     var t = track || {}, genres = (t.genres || []).join(' ').toLowerCase(), base = DEFAULT;
     for (var i = 0; i < FAMILIES.length; i++) if (FAMILIES[i][0].test(genres)) { base = FAMILIES[i][1]; break; }
     var r = rng(hash('pal:' + (t.id || '') + ':' + (t.title || '') + ':' + (t.artist || '')));
-    var turn = (r() - 0.5) * 50, order = r() < 0.5 ? [0, 1, 2] : r() < 0.5 ? [1, 2, 0] : [2, 0, 1];
+    var hd = holidayOf(t), sets = hd && HOLIDAY_COLOURS[hd];
+    var set = sets ? sets[Math.floor(r() * sets.length)] : null;
+    if (set) base = set[0];
+    var turn = (r() - 0.5) * (sets ? 16 : 50), order = r() < 0.5 ? [0, 1, 2] : r() < 0.5 ? [1, 2, 0] : [2, 0, 1];
     var out = order.map(function (k) { var h = hexToHsl(base[k]); return hslToHex(h[0] + turn, Math.max(55, h[1]), clamp(h[2], 52, 70)); });
-    return fromAccents(out);
+    var P = fromAccents(out);
+    if (set) P.bg = set[1];
+    return P;
   }
   function fromAccents(cols) {
     var h = hexToHsl(cols[1]);
@@ -305,21 +316,227 @@
   };
   var NAMES = Object.keys(SCENES);
 
+  // ----- holiday scenes -----
+  // Shown only while a holiday song plays (a song tagged christmas or halloween), so the TV changes with the season of the song.
+  // Same rules as the others: slow, nothing bright stays still for long (bright things drift or fade), readable text on top.
+  function glow(g, x, y, R, col, a) {
+    var gr = g.createRadialGradient(x, y, 0, x, y, R);
+    gr.addColorStop(0, rgba(col, a)); gr.addColorStop(0.35, rgba(col, a * 0.45)); gr.addColorStop(1, rgba(col, 0));
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, R, 0, TAU); g.fill();
+  }
+  function flakes(r, n) { var s = []; for (var i = 0; i < n; i++) s.push({ x: r(), y: r(), z: r(), ph: r() * TAU, f: 0.2 + r() * 0.5 }); return s; }
+  // Falling snow in three depths; near flakes are bigger, faster and drift more.
+  function drawSnow(g, list, t, w, h, alpha, tint, amount) {
+    g.fillStyle = rgba(tint || '#ffffff', 0.85 * alpha);
+    for (var i = 0; i < list.length * (amount == null ? 1 : amount); i++) {
+      var f = list[i], d = 0.35 + f.z * 0.65, v = 0.018 + d * 0.05;
+      var y = ((f.y + t * v) % 1.08) - 0.04, x = ((f.x + Math.sin(t * f.f + f.ph) * 0.02 * d + t * 0.004 * d) % 1 + 1) % 1;
+      g.globalAlpha = (0.25 + d * 0.6) * alpha;
+      g.beginPath(); g.arc(x * w, y * h, Math.max(0.8, h * 0.0028 * d * d * 2.2), 0, TAU); g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  // A pumpkin face, lit from inside; `lit` 0..1 is the candle.
+  function pumpkin(g, x, y, R, lit, P, alpha, tilt) {
+    g.save(); g.translate(x, y); g.rotate(tilt);
+    glow(g, 0, 0, R * 2.4, '#ff8a1f', 0.18 * lit * alpha);
+    for (var k = -2; k <= 2; k++) {
+      g.fillStyle = rgba(k % 2 ? '#d9620f' : '#f07a19', 0.95 * alpha);
+      g.beginPath(); g.ellipse(k * R * 0.32, 0, R * (0.62 - Math.abs(k) * 0.08), R * 0.82, 0, 0, TAU); g.fill();
+    }
+    g.fillStyle = rgba('#3c6e2f', alpha); g.fillRect(-R * 0.08, -R * 1.02, R * 0.16, R * 0.28);
+    var fire = rgba(lit > 0.5 ? '#ffe28a' : '#ffc14d', (0.55 + lit * 0.45) * alpha);
+    g.fillStyle = fire;
+    [-1, 1].forEach(function (sd) { g.beginPath(); g.moveTo(sd * R * 0.42, -R * 0.12); g.lineTo(sd * R * 0.18, -R * 0.12); g.lineTo(sd * R * 0.3, -R * 0.42); g.closePath(); g.fill(); });
+    g.beginPath(); g.moveTo(-R * 0.5, R * 0.2);
+    for (var j = 0; j <= 6; j++) g.lineTo(-R * 0.5 + j * R / 6, R * (j % 2 ? 0.3 : 0.48));
+    g.lineTo(R * 0.5, R * 0.2); g.quadraticCurveTo(0, R * 0.62, -R * 0.5, R * 0.2); g.fill();
+    g.restore();
+  }
+  function bat(g, x, y, S, flap, col) {
+    var up = Math.sin(flap) * S * 0.55;
+    g.fillStyle = col; g.beginPath();
+    g.moveTo(0 + x, y);
+    g.quadraticCurveTo(x - S * 0.5, y - up - S * 0.2, x - S, y - up * 0.6);
+    g.quadraticCurveTo(x - S * 0.7, y + S * 0.05, x - S * 0.45, y + S * 0.1);
+    g.quadraticCurveTo(x - S * 0.2, y + S * 0.05, x, y + S * 0.22);
+    g.quadraticCurveTo(x + S * 0.2, y + S * 0.05, x + S * 0.45, y + S * 0.1);
+    g.quadraticCurveTo(x + S * 0.7, y + S * 0.05, x + S, y - up * 0.6);
+    g.quadraticCurveTo(x + S * 0.5, y - up - S * 0.2, x, y);
+    g.fill();
+  }
+  var HOLIDAY_SCENES = {
+    // Christmas: snow over soft hills, with a few warm lights glowing far away.
+    snowfall: {
+      holiday: 'christmas',
+      init: function (r) { var s = { f: flakes(r, 260), lights: [] }; for (var i = 0; i < 9; i++) s.lights.push({ x: r(), y: 0.5 + r() * 0.3, c: Math.floor(r() * 3), ph: r() * TAU, z: 0.05 + r() * 0.06 }); return s; },
+      draw: function (g, s, t, e, w, h, P, alpha) {
+        g.globalCompositeOperation = 'lighter';
+        s.lights.forEach(function (L) { glow(g, ((L.x + t * 0.003) % 1) * w, L.y * h, h * L.z * (1.3 + e * 0.4), [P.a, P.b, P.c][L.c], (0.3 + 0.12 * Math.sin(t * 0.7 + L.ph)) * alpha); });
+        g.globalCompositeOperation = 'source-over';
+        for (var k = 0; k < 2; k++) {   // two rolling snowbanks that slide slowly sideways
+          g.beginPath(); g.moveTo(0, h);
+          for (var x = 0; x <= w + 20; x += 20) g.lineTo(x, h * (0.86 - k * 0.07) + Math.sin(x / w * (3 + k) * TAU * 0.5 + t * 0.03 * (k ? -1 : 1)) * h * 0.035);
+          g.lineTo(w, h); g.closePath();
+          var gr = g.createLinearGradient(0, h * 0.7, 0, h); gr.addColorStop(0, rgba('#eaf4ff', (0.16 - k * 0.06) * alpha)); gr.addColorStop(1, rgba('#cfe3ff', (0.05) * alpha));
+          g.fillStyle = gr; g.fill();
+        }
+        drawSnow(g, s.f, t, w, h, alpha, '#ffffff');
+      },
+    },
+    // Christmas: strings of coloured lights that sway and twinkle with the music.
+    lights: {
+      holiday: 'christmas',
+      init: function (r) { var s = { strands: [], f: flakes(r, 120) }; for (var i = 0; i < 3; i++) { var b = []; for (var j = 0; j < 22; j++) b.push({ c: (j + i) % 4, ph: r() * TAU, sp: 0.8 + r() * 1.6 }); s.strands.push({ y: 0.14 + i * 0.22 + r() * 0.05, sag: 0.08 + r() * 0.05, ph: r() * TAU, bulbs: b }); } return s; },
+      draw: function (g, s, t, e, w, h, P, alpha) {
+        var cols = [P.a, P.b, P.c, '#ffd77a'];
+        s.strands.forEach(function (st, i) {
+          var y0 = h * (st.y + 0.02 * Math.sin(t * 0.02 + i)), sag = h * st.sag * (1 + 0.15 * Math.sin(t * 0.25 + st.ph)), x0 = -w * 0.05 + Math.sin(t * 0.015 + i) * w * 0.03, x1 = w * 1.05;
+          var at = function (u) { return [x0 + (x1 - x0) * u, y0 + sag * 4 * u * (1 - u)]; };
+          g.globalCompositeOperation = 'source-over'; g.strokeStyle = rgba('#0f1f17', 0.7 * alpha); g.lineWidth = Math.max(1.5, h * 0.003);
+          g.beginPath(); for (var u = 0; u <= 1.001; u += 0.02) { var p = at(u); if (u === 0) g.moveTo(p[0], p[1]); else g.lineTo(p[0], p[1]); } g.stroke();
+          g.globalCompositeOperation = 'lighter';
+          st.bulbs.forEach(function (b, j) {
+            var p = at((j + 0.5) / st.bulbs.length), tw = 0.45 + 0.4 * Math.sin(t * b.sp + b.ph) + 0.3 * e, R = h * (0.03 + 0.02 * e);
+            glow(g, p[0], p[1] + h * 0.012, R * 1.6, cols[b.c], Math.min(1, tw) * 0.5 * alpha);
+            g.fillStyle = rgba(cols[b.c], Math.min(1, 0.5 + tw * 0.5) * alpha); g.beginPath(); g.ellipse(p[0], p[1] + h * 0.012, h * 0.006, h * 0.01, 0, 0, TAU); g.fill();
+          });
+        });
+        g.globalCompositeOperation = 'source-over';
+        drawSnow(g, s.f, t, w, h, alpha, '#ffffff', 0.7);
+      },
+    },
+    // Christmas: a tree made of light, turning slowly, with a star that breathes with the music.
+    tree: {
+      holiday: 'christmas',
+      init: function (r) { var s = { x: 0.68 + r() * 0.12, pts: [], f: flakes(r, 140) }; for (var i = 0; i < 170; i++) s.pts.push({ u: i / 170, c: Math.floor(r() * 4), ph: r() * TAU }); return s; },
+      draw: function (g, s, t, e, w, h, P, alpha) {
+        var cx = w * (s.x + 0.03 * Math.sin(t * 0.01)), top = h * 0.16, bot = h * 0.86, W = h * 0.3, cols = [P.a, P.b, P.c, '#ffd77a'];
+        g.globalCompositeOperation = 'lighter';
+        s.pts.forEach(function (p) {
+          var a = p.u * TAU * 9 + t * 0.35, y = top + (bot - top) * p.u, rad = W * p.u, depth = (Math.sin(a) + 1) / 2;
+          var x = cx + Math.cos(a) * rad, R = h * (0.006 + 0.008 * depth) * (1 + e * 0.4);
+          var tw = 0.35 + 0.35 * depth + 0.3 * Math.sin(t * 1.7 + p.ph);
+          glow(g, x, y, R * 3.2, cols[p.c], tw * 0.45 * alpha);
+          g.fillStyle = rgba(cols[p.c], Math.min(1, 0.4 + tw * 0.6) * alpha); g.beginPath(); g.arc(x, y, R * 0.45, 0, TAU); g.fill();
+        });
+        var sR = h * (0.035 + 0.02 * e + 0.006 * Math.sin(t * 1.3));
+        glow(g, cx, top - h * 0.02, sR * 3, '#ffe9a8', 0.5 * alpha);
+        g.fillStyle = rgba('#fff4c9', 0.9 * alpha); g.beginPath();
+        for (var k = 0; k < 10; k++) { var ang = -Math.PI / 2 + k * Math.PI / 5 + t * 0.05, rr = k % 2 ? sR * 0.45 : sR; g.lineTo(cx + Math.cos(ang) * rr, top - h * 0.02 + Math.sin(ang) * rr); }
+        g.closePath(); g.fill();
+        g.globalCompositeOperation = 'source-over';
+        drawSnow(g, s.f, t, w, h, alpha, '#ffffff', 0.8);
+      },
+    },
+    // Halloween: a big moon crossing the sky, bats, and fog rolling over the hills.
+    moon: {
+      holiday: 'halloween',
+      init: function (r) { var s = { bats: [], fog: [] }; for (var i = 0; i < 8; i++) s.bats.push({ ax: 0.15 + r() * 0.35, ay: 0.08 + r() * 0.15, cx: 0.3 + r() * 0.5, cy: 0.2 + r() * 0.3, fx: 0.05 + r() * 0.08, fy: 0.07 + r() * 0.1, ph: r() * TAU, s: 0.02 + r() * 0.025 }); for (var j = 0; j < 3; j++) s.fog.push({ y: 0.68 + j * 0.08, sp: 0.01 + r() * 0.02, ph: r() * TAU }); return s; },
+      draw: function (g, s, t, e, w, h, P, alpha) {
+        var mx = w * (0.62 + 0.18 * Math.sin(t * 0.008)), my = h * (0.3 + 0.05 * Math.cos(t * 0.008)), mR = h * 0.17;
+        g.globalCompositeOperation = 'lighter';
+        glow(g, mx, my, mR * 2.6, '#ffd98a', 0.22 * alpha * (1 + e * 0.3));
+        g.globalCompositeOperation = 'source-over';
+        var mg = g.createRadialGradient(mx - mR * 0.3, my - mR * 0.3, mR * 0.1, mx, my, mR);
+        mg.addColorStop(0, rgba('#fff3cf', 0.85 * alpha)); mg.addColorStop(1, rgba('#f2c96b', 0.75 * alpha));
+        g.fillStyle = mg; g.beginPath(); g.arc(mx, my, mR, 0, TAU); g.fill();
+        g.fillStyle = rgba('#c99a45', 0.25 * alpha);
+        [[-0.3, -0.2, 0.18], [0.25, 0.1, 0.12], [-0.05, 0.35, 0.1], [0.35, -0.3, 0.08]].forEach(function (c) { g.beginPath(); g.arc(mx + c[0] * mR, my + c[1] * mR, c[2] * mR, 0, TAU); g.fill(); });
+        s.bats.forEach(function (b) {
+          var x = w * (b.cx + b.ax * Math.sin(t * b.fx + b.ph)), y = h * (b.cy + b.ay * Math.sin(t * b.fy * 1.3 + b.ph * 2));
+          bat(g, x, y, h * b.s * (1 + e * 0.2), t * (7 + e * 6) + b.ph, rgba('#120818', 0.9 * alpha));
+        });
+        g.beginPath(); g.moveTo(0, h);   // a dark hill
+        for (var x = 0; x <= w + 20; x += 20) g.lineTo(x, h * 0.84 + Math.sin(x / w * TAU * 0.8 + t * 0.01) * h * 0.04);
+        g.lineTo(w, h); g.closePath(); g.fillStyle = rgba('#07040b', 0.85 * alpha); g.fill();
+        s.fog.forEach(function (f, i) {
+          g.beginPath(); g.moveTo(0, h);
+          for (var x2 = 0; x2 <= w + 20; x2 += 20) g.lineTo(x2, h * f.y + Math.sin(x2 / w * TAU * 1.3 + t * f.sp * 6 + f.ph) * h * 0.03);
+          g.lineTo(w, h); g.closePath();
+          var fg = g.createLinearGradient(0, h * f.y - h * 0.05, 0, h); fg.addColorStop(0, rgba(i === 1 ? P.c : P.b, 0)); fg.addColorStop(0.3, rgba(i === 1 ? P.c : P.b, 0.08 * alpha)); fg.addColorStop(1, rgba(P.b, 0.02 * alpha));
+          g.fillStyle = fg; g.fill();
+        });
+      },
+    },
+    // Halloween: jack-o'-lanterns drifting upwards, their candles flickering with the music, and embers rising.
+    lanterns: {
+      holiday: 'halloween',
+      init: function (r) { var s = { p: [], emb: flakes(r, 70) }; for (var i = 0; i < 6; i++) s.p.push({ x: 0.1 + i * 0.15 + r() * 0.06, y: r(), v: 0.006 + r() * 0.008, z: 0.03 + r() * 0.035, ph: r() * TAU }); return s; },
+      draw: function (g, s, t, e, w, h, P, alpha) {
+        g.globalCompositeOperation = 'lighter';
+        s.emb.forEach(function (m) {
+          var y = 1 - ((m.y + t * (0.02 + m.z * 0.03)) % 1.1), x = m.x + Math.sin(t * m.f + m.ph) * 0.02;
+          glow(g, x * w, y * h, h * (0.006 + m.z * 0.008), m.z > 0.5 ? P.c : '#ff9a3c', 0.5 * alpha);
+        });
+        g.globalCompositeOperation = 'source-over';
+        s.p.forEach(function (p) {
+          var y = 1.15 - ((p.y + t * p.v) % 1.3), x = p.x + Math.sin(t * 0.3 + p.ph) * 0.02;
+          var lit = Math.min(1, 0.55 + 0.25 * Math.sin(t * 9 + p.ph) * Math.sin(t * 13.7 + p.ph * 2) + 0.35 * e);
+          pumpkin(g, x * w, y * h, h * p.z * 1.4, lit, P, alpha * 0.85, Math.sin(t * 0.4 + p.ph) * 0.12);
+        });
+      },
+    },
+    // Halloween: a spider's web in the corner that trembles with the music, a spider on its thread, and mist.
+    web: {
+      holiday: 'halloween',
+      init: function (r) { return { spokes: 13, rings: 10, ph: r() * TAU, sp: 0.04 + r() * 0.03, mist: flakes(r, 6) }; },
+      draw: function (g, s, t, e, w, h, P, alpha) {
+        s.mist.forEach(function (m, i) { glow(g, ((m.x + t * 0.004 * (i % 2 ? 1 : -1)) % 1 + 1) % 1 * w, h * (0.4 + m.y * 0.5), h * (0.25 + m.z * 0.2), i % 2 ? P.b : P.c, 0.07 * alpha); });
+        var ox = w * 1.02, oy = -h * 0.03, R = h * 0.95, rot = 0.05 * Math.sin(t * 0.05 + s.ph);
+        var spoke = function (k) { return Math.PI / 2 + (k / (s.spokes - 1)) * (Math.PI / 2) + rot; };
+        g.strokeStyle = rgba('#d9d4e8', 0.32 * alpha); g.lineWidth = Math.max(1, h * 0.0018);
+        for (var k = 0; k < s.spokes; k++) { var a = spoke(k); g.beginPath(); g.moveTo(ox, oy); g.lineTo(ox + Math.cos(a) * R, oy + Math.sin(a) * R); g.stroke(); }
+        for (var ring = 1; ring <= s.rings; ring++) {
+          g.beginPath();
+          for (var k2 = 0; k2 < s.spokes; k2++) {
+            var a2 = spoke(k2), rr = R * ring / (s.rings + 1) * (1 + 0.02 * Math.sin(t * 3 + ring + k2) * (0.3 + e));
+            var px = ox + Math.cos(a2) * rr, py = oy + Math.sin(a2) * rr;
+            if (k2 === 0) g.moveTo(px, py); else g.quadraticCurveTo((ox + Math.cos(a2 - 0.06) * rr * 0.93), (oy + Math.sin(a2 - 0.06) * rr * 0.93), px, py);
+          }
+          g.stroke();
+        }
+        var sx = w * (0.72 + 0.04 * Math.sin(t * 0.03)), sy = h * (0.35 + 0.25 * (0.5 + 0.5 * Math.sin(t * s.sp + s.ph)));
+        g.beginPath(); g.moveTo(sx, 0); g.lineTo(sx, sy); g.stroke();
+        g.fillStyle = rgba('#140b1c', 0.95 * alpha); g.strokeStyle = rgba('#140b1c', 0.95 * alpha); g.lineWidth = Math.max(1.5, h * 0.004);
+        var sR = h * 0.022;
+        for (var leg = 0; leg < 4; leg++) [-1, 1].forEach(function (sd) {
+          var wig = Math.sin(t * 4 + leg) * 0.15;
+          g.beginPath(); g.moveTo(sx, sy); g.lineTo(sx + sd * sR * 1.6, sy - sR * (0.6 - leg * 0.4) + wig * sR); g.lineTo(sx + sd * sR * 2.4, sy + sR * (0.2 + leg * 0.35)); g.stroke();
+        });
+        g.beginPath(); g.ellipse(sx, sy + sR * 0.3, sR * 0.8, sR, 0, 0, TAU); g.fill();
+        g.beginPath(); g.arc(sx, sy - sR * 0.7, sR * 0.5, 0, TAU); g.fill();
+        g.fillStyle = rgba(P.c, 0.9 * alpha); [-1, 1].forEach(function (sd) { g.beginPath(); g.arc(sx + sd * sR * 0.2, sy - sR * 0.75, sR * 0.1, 0, TAU); g.fill(); });
+      },
+    },
+  };
+  /** The holiday a song belongs to ('christmas', 'halloween') or '' for none. */
+  function holidayOf(track) {
+    var gs = (track && track.genres) || [];
+    return gs.indexOf('christmas') >= 0 ? 'christmas' : gs.indexOf('halloween') >= 0 ? 'halloween' : '';
+  }
+  var HOLIDAY_NAMES = {};
+  Object.keys(HOLIDAY_SCENES).forEach(function (n) { var hd = HOLIDAY_SCENES[n].holiday; (HOLIDAY_NAMES[hd] = HOLIDAY_NAMES[hd] || []).push(n); });
+  function sceneDef(name) { return SCENES[name] || HOLIDAY_SCENES[name]; }
+
   /**
    * The next scene to show: never one of the last `memory` shown, so a long night keeps changing.
    * Seeded by the song, so the same song in the same spot gets the same scene (handy for tests).
    */
-  function pick(key, recent, memory) {
+  function pick(key, recent, memory, holiday) {
     memory = memory == null ? 5 : memory;
-    var last = (recent || []).slice(-memory), pool = NAMES.filter(function (n) { return last.indexOf(n) < 0; });
-    if (!pool.length) pool = NAMES.slice();
+    var names = (holiday && HOLIDAY_NAMES[holiday]) || NAMES;
+    // A holiday has only a few scenes of its own: never the one just shown, and never the same one twice running.
+    if (names !== NAMES) memory = Math.min(memory, names.length - 1);
+    var last = (recent || []).slice(-memory), pool = names.filter(function (n) { return last.indexOf(n) < 0; });
+    if (!pool.length) pool = names.slice();
     return pool[Math.floor(rng(hash('scene:' + key + ':' + (recent || []).length))() * pool.length)];
   }
 
   // ----- the running background -----
   function create(canvas, opts) {
     opts = opts || {};
-    var g = canvas.getContext('2d'), cur = null, prev = null, fade = 1, recent = [], P = palette(null), key = null, since = 0;
+    var g = canvas.getContext('2d'), cur = null, prev = null, fade = 1, recent = [], P = palette(null), key = null, since = 0, holiday = '';
     var raf = 0, last = 0, t0 = 0, energy = 0.3, w = 0, h = 0, running = false;
     var HOLD = opts.holdSecs || 150;   // a long song changes scene after this long
     function reduced() { return !!(opts.reduced && opts.reduced()); }
@@ -327,25 +544,26 @@
       var r = canvas.getBoundingClientRect(), nw = Math.max(1, Math.round(r.width)), nh = Math.max(1, Math.round(r.height));
       if (nw !== w || nh !== h) { w = canvas.width = nw; h = canvas.height = nh; }
     }
-    function make(name) { var r = rng(hash(name + ':' + key + ':' + recent.length)); return { name: name, s: SCENES[name].init(r, w, h), born: now() }; }
+    function make(name) { var r = rng(hash(name + ':' + key + ':' + recent.length)); return { name: name, s: sceneDef(name).init(r, w, h), born: now() }; }
     function now() { return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000; }
     function next() {
-      var name = pick(key, recent);
+      var name = pick(key, recent, null, holiday);
       recent.push(name); if (recent.length > 24) recent.shift();
       prev = cur; cur = make(name); fade = prev ? 0 : 1; since = now();
       canvas.setAttribute('data-scene', name);
+      if (holiday) canvas.setAttribute('data-holiday', holiday); else canvas.removeAttribute('data-holiday');
       if (reduced()) { fade = 1; prev = null; frame(now()); }
     }
-    /** A new song (key) and its colours. The scene changes with the song. */
-    function setTrack(k, pal) {
+    /** A new song (key), its colours and its holiday ('' for none). The scene changes with the song. */
+    function setTrack(k, pal, hd) {
       if (pal) P = pal;
       if (k === key && cur) { if (reduced()) frame(now()); return; }
-      key = k; size(); next();
+      key = k; holiday = hd || ''; size(); next();
     }
     function setPalette(pal) { if (pal) P = pal; if (reduced()) frame(now()); }
     function draw1(sc, t, a, levels, dt) {
       g.save(); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-      SCENES[sc.name].draw(g, sc.s, t - sc.born + 40, energy, w, h, P, a, levels, dt);
+      sceneDef(sc.name).draw(g, sc.s, t - sc.born + 40, energy, w, h, P, a, levels, dt);
       g.restore();
     }
     function frame(ts) {
@@ -410,9 +628,9 @@
 
   /** One frame of a named scene, for galleries and tests. */
   function still(canvas, name, P, t, e) {
-    var g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, sc = SCENES[name];
+    var g = canvas.getContext('2d'), w = canvas.width, h = canvas.height, sc = sceneDef(name);
     g.clearRect(0, 0, w, h); g.save(); sc.draw(g, sc.init(rng(hash(name)), w, h), t || 40, e == null ? 0.4 : e, w, h, P || palette(null), 1, null, 0.033); g.restore();
   }
 
-  return { palette: palette, still: still, fromImage: fromImage, pick: pick, create: create, cover: cover, motifFor: motifFor, NAMES: NAMES, MOTIFS: MOTIFS, hexToHsl: hexToHsl, hslToHex: hslToHex };
+  return { palette: palette, still: still, fromImage: fromImage, pick: pick, create: create, cover: cover, motifFor: motifFor, holidayOf: holidayOf, NAMES: NAMES, HOLIDAY_NAMES: HOLIDAY_NAMES, MOTIFS: MOTIFS, hexToHsl: hexToHsl, hslToHex: hslToHex };
 });
