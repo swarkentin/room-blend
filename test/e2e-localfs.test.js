@@ -124,12 +124,14 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     await host.click('#tv-cast-exit');
 
     // ---- a reload forgets the files but not the folder ----
-    await host.reload(); await host.waitForSelector('#sp');
+    await host.reload(); await host.waitForSelector('#sp', { state: 'attached' });
     await host.waitForSelector('#loc-reopen', { state: 'attached' });
     const label = (await host.textContent('#loc-reopen')).trim();
     assert.strictEqual(label, 'Reopen "Music"'); ok('after a reload the folder is remembered and offered by name: ' + label);
     assert.ok(/still in the room/.test(await panel())); ok('the panel explains the room keeps the songs but needs the folder again');
-    await host.click('#loc-reopen');
+    // The Now playing card offers the same one click, wherever the host is.
+    await until(async () => (await host.textContent('#next-start').catch(() => '')).trim() === 'Reopen "Music"', 6000, 'next step: reopen');
+    await host.click('#next-start');
     await panelHas(/Playing from your files/);
     assert.ok(/5 songs in the room/.test(await panel())); ok('one click reopens the folder and re-reads 5 songs, with no picker');
     assert.ok((await until(playingSrc, 12000, 'audio playing again')).startsWith('blob:')); ok('playback resumes from the reopened folder');
@@ -137,6 +139,7 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     // ---- the folder disappears ----
     await host.reload(); await host.waitForSelector('#loc-reopen', { state: 'attached' });
     await host.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry('Music', { recursive: true }); });
+    await host.click('#tabbtn-music');
     await host.click('#loc-reopen');
     await panelHas(/could not be read/, 8000);
     ok('a moved or deleted folder gives a clear message instead of failing silently');

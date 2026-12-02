@@ -998,18 +998,6 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .demo-why.turn { color: var(--warn); }
 
 /* ---- host: get going checklist ---- */
-.onboard { border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 14px 16px; margin-bottom: 16px; display: grid; gap: 10px; }
-.onboard-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.onboard-head h2 { font-size: 17px; margin: 0; }
-.onboard-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.onboard-steps li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center; opacity: .6; }
-.onboard-steps li.next, .onboard-steps li.done { opacity: 1; }
-.onboard-steps p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
-.ob-mark { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 13px; }
-.onboard-steps li.next .ob-mark { border-color: var(--ink); }
-.onboard-steps li.done .ob-mark { background: var(--good); border-color: var(--good); color: #fff; }
-.onboard-steps li.done .ob-mark::after { content: "\2713"; }
-.onboard-steps li.done p { display: none; }
 
 
 /* Authenticated host remote: designed for a phone held in one hand beside the couch. */
@@ -1185,3 +1173,9 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .pl-editor { display: grid; gap: 10px; }
 .pl-editor .pl-name { font-size: 18px; font-weight: 600; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; width: 100%; }
 @media (max-width: 760px) { .pl-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* The next step in the Now playing card (until music plays): start or set up the source, then invite friends. */
+.now-next { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.14); display: grid; gap: 10px; }
+.now-next[hidden] { display: none; }
+.now-next p { margin: 0; font-size: 15px; line-height: 1.45; }
+.now-next .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }

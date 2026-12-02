@@ -457,7 +457,7 @@ const yt = http.createServer((req, res) => {
     const cachedSearch = await cacheRecord(host, 'search:take five|dave brubeck');
     assert.ok(cachedSearch && cachedSearch.value.includes('plA1')); ok('the cross-pool match is promoted into the direct song lookup cache for future instant reuse');
     rateLimitQuotaOut = false;
-    await host.reload(); await host.waitForSelector('#sp');
+    await host.reload(); await host.waitForSelector('#sp', { state: 'attached' });
     assert.ok(/searches are paused until midnight Pacific/.test(await host.textContent('#sp'))); ok('the host sees the quota pause after reloading');
     const afterReload = log.apiRequests;
     await host.evaluate(async () => window.Providers.get('youtube').extras('hip hop', []));
