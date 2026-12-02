@@ -582,7 +582,8 @@
         if (row.kind !== 'pool' && row.kind !== 'search') continue;
         scanned++;
         if (row.kind === 'pool') {
-          var poolName = String(row.id || '').replace(/^pool:/, ''), poolGenres = GM ? GM.classifyAll(poolName, 3) : [];
+          // A compound search's pool ("blues rock") is filed under its own genre and the genres its words name (Pools.tagsFor).
+          var poolName = String(row.id || '').replace(/^pool:/, ''), poolGenres = window.Pools ? window.Pools.tagsFor(poolName) : GM ? GM.classifyAll(poolName, 3) : [];
           (Array.isArray(row.value) ? row.value : []).forEach(function (song) {
             var tags = (song.genres || []).filter(function (g) { return allowed.indexOf(g) >= 0; });
             addCandidate(song, tags.length ? tags : poolGenres);
