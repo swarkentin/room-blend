@@ -249,7 +249,14 @@ const yt = http.createServer((req, res) => {
     const titles = stored.value.map((t) => t.artist + ' - ' + t.title);
     assert.strictEqual(stored.value.length, 17); assert.ok(stored.expiresAt - stored.at >= 29 * 86400000); ok('17 usable songs were kept and successful pools are cached for 30 days');
     // The status reports aggregate catalogue coverage across every cached pool, not this pool alone.
-    await host.waitForFunction(() => /7 cached pools · 32 tracks/.test(document.querySelector('#yt-catalogue-status') && document.querySelector('#yt-catalogue-status').textContent || ''), null, { timeout: 8000 });
+    // The total depends on which songs have played (each is filed under its genres), so it is read from the cache, not fixed here.
+    const shown = await until(async () => {
+      const pools = (await cacheRecords(host)).filter((e) => e.kind === 'pool');
+      const want = pools.length + ' cached pools · ' + pools.reduce((s, e) => s + e.value.length, 0) + ' tracks';
+      const text = await host.evaluate(() => (document.querySelector('#yt-catalogue-status') || {}).textContent || '');
+      return pools.length > 1 && text.includes(want) ? want : '';
+    }, 8000, 'aggregate catalogue status');
+    assert.ok(/^\d+ cached pools/.test(shown));
     ok('the host catalogue status refreshes with aggregate coverage across all cached pools');
     assert.ok(titles.includes('Dave Brubeck - Take Five') && titles.includes('Nina Simone - Feeling Good') && titles.includes('Miles Davis - So What')); ok('artist and title are read from "Artist - Song (Official Audio)" and from a "- Topic" channel');
     assert.ok(!titles.some((t) => /Full Album|Cheek to Cheek|Blocked|Private|Cover|Remix|Lyrics/.test(t))); ok('hour-long uploads, live versions, covers, remixes, lyric videos, videos that cannot be embedded and private videos were filtered out');

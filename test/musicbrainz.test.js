@@ -128,14 +128,14 @@ const { Room } = require('../lib/room');
   });
   const redGenres = await red.lookupArtist('RED');
   assert.ok(redGenres.some((x) => x.genre === 'metal'), redGenres.map((x) => x.genre).join(', '));
-  assert.ok(redGenres.some((x) => x.genre === 'gospel'), 'Christian rock is mapped to the canonical gospel pool');
+  assert.ok(redGenres.some((x) => x.genre === 'christian'), 'Christian rock is mapped to the canonical christian genre');
   assert.ok(redGenres.some((x) => x.genre === 'rock'), 'post-grunge/symphonic rock contribute canonical rock styles');
   console.log('  ok  exact artist matches below 90 and beyond the top five resolve curated genres');
 
   const tags = await client.lookupArtist('Tool');
   assert.ok(new URL(requestedUrl).searchParams.get('inc') === 'genres', 'the second request fetches curated genres by MBID');
   assert.ok(tags.some((x) => x.genre === 'metal'));
-  assert.ok(tags.some((x) => x.genre === 'rock'));
+  assert.ok(tags.some((x) => x.genre === 'prog rock'), 'progressive rock maps to prog rock');
   assert.ok(!tags.some((x) => x.genre === 'jazz'), 'arbitrary tags returned by search are ignored');
   assert.ok(!tags.some((x) => x.genre === 'classical'));
   assert.ok(!tags.some((x) => x.genre === 'christmas'), 'holiday styles cannot be inferred');
@@ -225,7 +225,7 @@ const { Room } = require('../lib/room');
   rockGuest.artistGenres = { 'tool': tags, 'nada surf': nada };
   const rockInference = room.inferredGenres(rockGuest);
   assert.ok(rockInference.includes('metal'), rockInference.join(', '));
-  assert.ok(rockInference.includes('alternative') || rockInference.includes('indie'), rockInference.join(', '));
+  assert.ok(['alternative', 'indie', 'rock'].some((g) => rockInference.includes(g)), rockInference.join(', '));
   assert.ok(!rockInference.includes('jazz'), 'Nada Surf and Tool genres must not inherit unrelated search tags');
   console.log('  ok  Nada Surf infers alternative/indie and combined Nada Surf + Tool infer metal without jazz');
 

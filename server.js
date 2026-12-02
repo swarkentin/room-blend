@@ -460,9 +460,10 @@ function sameOrigin(req) {
 // An artist's room genres with vote counts ([{genre, count}], most voted first), from the database cache when there is one,
 // otherwise from MusicBrainz (whose client also remembers answers). Background priority: nobody is waiting on a search box.
 /** @param {string} artist @returns {Promise<Array<{genre: string, count: number}>>} */
-// Shared artist-genre answers are stored under a versioned key, so answers from before the last lookup fix (when "Tool" could come
-// back as a classical composer) are not served again; each artist is simply looked up afresh.
-const ARTIST_CACHE_V = 'v2:';
+// Shared artist-genre answers are stored under a versioned key, so answers from before the last lookup fix are not served again;
+// each artist is simply looked up afresh. v2: "Tool" could come back as a classical composer. v3: the genre list grew from 62 to
+// 120 (December 2026), so stored answers would miss the finer genres (thrash metal, country pop ...).
+const ARTIST_CACHE_V = 'v3:';
 const artistCacheKey = (artist) => { const k = Engine.normKey(artist); return k ? ARTIST_CACHE_V + k : ''; };
 async function artistGenres(artist) {
   const nameKey = artistCacheKey(artist);
