@@ -1032,7 +1032,7 @@
     enrichCatalogue: enrichCatalogue, // internal migration hook; normal users never need to invoke this
     cacheInfo: async function () { var db = await openCacheDb(); if (!db) return { mode: 'memory', warning: cacheWarning }; return new Promise(function (resolve) { var tx = db.transaction(DB_STORE, 'readonly'), req = tx.objectStore(DB_STORE).getAll(); req.onsuccess = function () { var rows = req.result.filter(function (x) { return x.expiresAt > Date.now(); }), pools = rows.filter(function (x) { return x.kind === 'pool'; }), feedback = rows.filter(function (x) { return x.kind === 'quality'; }); resolve({ mode: 'indexeddb', pools: pools.length, poolTracks: pools.reduce(function (n, x) { return n + (Array.isArray(x.value) ? x.value.length : 0); }, 0), searches: rows.filter(function (x) { return x.kind === 'search'; }).length, ratedVideos: feedback.length, playbackSuccesses: feedback.reduce(function (n, x) { return n + (x.value.successes || 0); }, 0), playbackFailures: feedback.reduce(function (n, x) { return n + (x.value.failures || 0); }, 0), warning: cacheWarning }); }; req.onerror = function () { resolve({ mode: 'indexeddb', warning: cacheWarning }); }; }); },
     extras: async function (genre, partners) {
-      if (searchOff()) return qualityOrder((await knownSongs()).filter(function (x) { return (x.genres || []).indexOf(genre) >= 0; }).map(function (x) { return knownTrack(x, [genre]); }));
+      if (!apiKey()) return qualityOrder((await knownSongs()).filter(function (x) { return (x.genres || []).indexOf(genre) >= 0; }).map(function (x) { return knownTrack(x, [genre]); }));
       var out = [], seen = {};
       try {
         var qs = window.Pools.queries(genre, 4, partners);
@@ -1047,7 +1047,7 @@
     // Era-qualified searches keep decade picks meaningful after the room expands them into genres.
     // Each query is cached like every other playlist, and tags only the genre it actually searched.
     eraTracks: async function (era, genre) {
-      if (searchOff()) return []; // decades need a search; known songs already arrive through their genres
+      if (!apiKey()) return []; // decades need a search; known songs already arrive through their genres
       try {
         var decade = { '50s': '1950s', '60s': '1960s', '70s': '1970s', '80s': '1980s', '90s': '1990s', '00s': '2000s' }[era] || era;
         var got = await poolQuery({ q: decade + ' ' + genre + ' hits', tags: [genre] });
@@ -1056,7 +1056,7 @@
     },
     // A named artist: one playlist search ("<artist> greatest hits"); the room keeps only that artist's songs.
     artistTracks: async function (name, genre) {
-      if (searchOff()) return qualityOrder((await knownSongs()).filter(function (x) { return nameFit(name, x.artist) >= 0.99; }).map(function (x) { return knownTrack(x, (x.genres || []).slice(0, 3)); }));
+      if (!apiKey()) return qualityOrder((await knownSongs()).filter(function (x) { return nameFit(name, x.artist) >= 0.99; }).map(function (x) { return knownTrack(x, (x.genres || []).slice(0, 3)); }));
       try {
         var handle = handleOf(name);
         if (handle) return qualityOrder((await handleSongs(name, handle)).map(function (t) { return { title: t.title, artist: t.artist, id: t.id, quality: t.quality, genres: t.genres && t.genres.length ? t.genres : [], artwork: artworkFor(t.id) }; }));
