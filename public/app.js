@@ -1252,12 +1252,17 @@
       if (yt || len > 0) post('player', { event: 'video', trackId: track.id, yt: yt || undefined, duration: len > 0 ? Math.round(len) : undefined });
     }
 
+    // A decade picked next to styles narrows them rather than adding the styles of its day (as Engine.genrePicks on the server).
+    function genrePicks(picks) {
+      var eras = C.eras || [], g = picks.filter(function (x) { return eras.indexOf(x) < 0; });
+      return g.length ? g : picks;
+    }
     // Genres the guests picked (broad picks spread out), so a search can prefer songs two of them can share.
     function partnersOf(st) {
       var out = [];
       function add(x) { if (out.indexOf(x) < 0) out.push(x); }
       (st.guests || []).forEach(function (g) {
-        (g.genres || []).forEach(function (p) {
+        genrePicks(g.genres || []).forEach(function (p) {
           var grp = /^any:/.test(p) ? (C.genreGroups || []).filter(function (x) { return groupKey(x) === p; })[0] : null;
           (grp ? grp[1] : (C.genreLegacy && C.genreLegacy[p]) || (C.genreAliases && C.genreAliases[p]) || [p]).forEach(add);
         });
@@ -1281,7 +1286,7 @@
       var guests = (st.guests || []).filter(function (g) { return g.status === 'active'; });
       function expandedPicks(g) {
         var out = [];
-        (g.genres || []).forEach(function (p) {
+        genrePicks(g.genres || []).forEach(function (p) {
           var grp = /^any:/.test(p) ? (C.genreGroups || []).filter(function (x) { return groupKey(x) === p; })[0] : null;
           ((grp && grp[1]) || (C.genreLegacy && C.genreLegacy[p]) || (C.genreAliases && C.genreAliases[p]) || [p]).forEach(function (x) {
             if (out.indexOf(x) < 0) out.push(x);

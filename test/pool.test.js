@@ -52,8 +52,9 @@ ok('a genre is searched by its own name, then compound names; those shared with 
 // ---- aliases must request every genre they represent ----
 {
   const r = mk(); add(r, 'Ana', ['phonk', '90s', 'techno', 'metal']);
-  const every = [...new Set(['phonk', '90s', 'techno', 'metal'].flatMap((p) => E.expandPick(p)))];
-  assert.ok(every.length > 6); assert.deepStrictEqual(r.wantGenres(), every);
+  // The 90s pick sits next to styles, so it narrows them (searched through wantEras) rather than adding the 90s' own styles.
+  const every = [...new Set(E.genrePicks(['phonk', '90s', 'techno', 'metal']).flatMap((p) => E.expandPick(p)))];
+  assert.ok(every.length >= 4 && every.includes('drill') && !every.includes('grunge')); assert.deepStrictEqual(r.wantGenres(), every);
   ok('provider requests every canonical genre represented by a guest\'s picks');
 }
 

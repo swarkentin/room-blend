@@ -1074,14 +1074,16 @@
       return qualityOrder(out);
     },
     morePages: function (genre, page) { return genrePage(genre, page); }, // a deeper page when a genre runs low
-    // Era-qualified searches keep decade picks meaningful after the room expands them into genres.
+    // Era-qualified searches ("1980s video game music hits"): the decade with the styles picked beside it, or with its own styles.
     // Each query is cached like every other playlist, and tags only the genre it actually searched.
     eraTracks: async function (era, genre) {
       if (!apiKey()) return []; // decades need a search; known songs already arrive through their genres
       try {
         var decade = { '50s': '1950s', '60s': '1960s', '70s': '1970s', '80s': '1980s', '90s': '1990s', '00s': '2000s' }[era] || era;
         var got = await poolQuery({ q: decade + ' ' + genre + ' hits', tags: [genre] });
-        return qualityOrder(got.map(function (t) { return { title: t.title, artist: t.artist, id: t.id, genres: [genre], artwork: artworkFor(t.id) }; }));
+        // The decade searched for is a guess (eraGuess): it dates songs nothing has dated yet, never overrides a known date, and
+        // MusicBrainz replaces it when it finds the real release year.
+        return qualityOrder(got.map(function (t) { return { title: t.title, artist: t.artist, id: t.id, genres: [genre], eras: [era], eraGuess: true, artwork: artworkFor(t.id) }; }));
       } catch (e) { note = e.message; if (rctx) rctx.status(e.message); return []; }
     },
     // A named artist: one playlist search ("<artist> greatest hits"); the room keeps only that artist's songs.

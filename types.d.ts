@@ -7,8 +7,10 @@ interface Track {
   artist: string;
   genres: string[];
   nid?: string;
-  /** Release decades ("70s"), set only from a verified release year. Absent until the song is dated. */
+  /** Release decades ("70s"), from a verified release year, or guessed from a decade search until one is known. Absent until dated. */
   eras?: string[];
+  /** On a song arriving from a decade search ("1980s video game music"): its eras are a guess that must not replace a known date. */
+  eraGuess?: boolean;
   /** Optional album artwork supplied by the connected music provider. */
   artwork?: string;
   /** Set on songs that came from the host's house playlist. */
