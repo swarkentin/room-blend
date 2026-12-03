@@ -1721,7 +1721,7 @@
       );
       songAutocomplete(code, $('guest-request-title'), $('guest-request-artist'), $('guest-request-search-status'), auth(), function () { $('guest-request-form').requestSubmit(); });
       $('guest-request-artist').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('guest-request-form').requestSubmit(); } });
-      $('guest-request-form').addEventListener('submit', async function (e) { e.preventDefault(); var hint = $('guest-request-hint'); var result = await http('POST', '/api/rooms/' + code + '/request', { title: $('guest-request-title').value, artist: $('guest-request-artist').value }, auth()); hint.textContent = result.ok ? 'Request added to the queue.' : (result.data && result.data.error) || 'Could not add that request.'; if (result.ok) { $('guest-request-title').value = ''; $('guest-request-artist').value = ''; $('guest-request-search-status').textContent = ''; $('guest-request-form').querySelector('.song-suggestions').reset(); } });
+      $('guest-request-form').addEventListener('submit', async function (e) { e.preventDefault(); var hint = $('guest-request-hint'); var result = await http('POST', '/api/rooms/' + code + '/request', { title: $('guest-request-title').value, artist: $('guest-request-artist').value }, auth()); hint.textContent = result.ok ? 'Request added to the queue.' : (result.data && result.data.error) || 'Could not add that request.'; hint.dataset.holdUntil = String(Date.now() + 4000); if (result.ok) { $('guest-request-title').value = ''; $('guest-request-artist').value = ''; $('guest-request-search-status').textContent = ''; $('guest-request-form').querySelector('.song-suggestions').reset(); } });
       if (st) renderLive(st);
       connect(); startBeats();
     }
@@ -1986,7 +1986,8 @@
       requests.forEach(function (x) { rq.appendChild(h('li', { class: 'nextrow' }, [document.createTextNode(x.title + ' '), h('span', { text: x.artist + ' · ' + (x.mine ? 'your request' : 'requested by ' + x.requester) + ' · about ' + x.position + (x.position === 1 ? ' song away' : ' songs away') })])); });
       if (!requests.length) rq.appendChild(h('li', { class: 'nextrow', text: 'No requests waiting.' }));
       if (requestDetails) requestDetails.open = requests.length > 0;
-      var rh = $('guest-request-hint'); if (rh) { var limit = Number.isInteger(s.requestLimit) ? s.requestLimit : (s.requestLimitEnabled === false ? 0 : 2); rh.textContent = limit === 0 ? (s.myRequestCount || 0) + ' outstanding requests. There is no per-guest limit.' : (s.myRequestCount || 0) + ' of ' + limit + ' outstanding requests.'; }
+      // The outcome of a request the guest just sent stays readable for a few seconds before the count takes its place again.
+      var rh = $('guest-request-hint'); if (rh && !(Number(rh.dataset.holdUntil) > Date.now())) { var limit = Number.isInteger(s.requestLimit) ? s.requestLimit : (s.requestLimitEnabled === false ? 0 : 2); rh.textContent = limit === 0 ? (s.myRequestCount || 0) + ' outstanding requests. There is no per-guest limit.' : (s.myRequestCount || 0) + ' of ' + limit + ' outstanding requests.'; }
       var me = s.me;
       if (me && reg && typeof me.lookupGenres === 'boolean' && me.lookupGenres !== !!reg.lookupGenres) { reg.lookupGenres = me.lookupGenres; saveReg(); if (picksSection.refresh) picksSection.refresh(); }
       if (me && Array.isArray(me.artists) && reg) { var ch = JSON.stringify([me.artists, me.songs, me.genres]) !== JSON.stringify([reg.artists || [], reg.songs || [], reg.genres || []]); if (ch) { reg.artists = me.artists; reg.songs = me.songs; reg.genres = me.genres || []; saveReg(); if (picksSection.refresh) picksSection.refresh(); } }
