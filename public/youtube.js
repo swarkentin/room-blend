@@ -18,7 +18,7 @@
   var DB_NAME = 'room-blend-youtube', DB_VERSION = 2, DB_STORE = 'entries';
   var cacheDbPromise = null, cacheMemory = Object.create(null), cacheWarning = '';
   var SEARCH_DAILY_LIMIT = 90, DISCOVERY_DAILY_LIMIT = 65, SEARCH_BUDGET_KEY = 'rb-yt-search-budget';
-  var on = false, paused = true, busy = false, note = '', player = null, dock = null, cur = null, curStarted = false, waiter = null, rctx = null, catalogueRequestId = 0;
+  var on = false, paused = true, busy = false, note = '', reason = '', knownOnlySent = null, player = null, dock = null, cur = null, curStarted = false, waiter = null, rctx = null, catalogueRequestId = 0;
   var apiQueue = Promise.resolve(), apiRetryMs = 1000, playbackAttempt = 0;
   var quotaPausedDay = '', API_INTERVAL_MS = Number.isFinite(Number(C.ytApiIntervalMs)) && Number(C.ytApiIntervalMs) >= 0 ? Number(C.ytApiIntervalMs) : 2000, MAX_RETRY_WAIT_MS = 5000, MIN_GENRE_TRACKS = 12;
 
@@ -184,6 +184,7 @@
         ? 'YouTube discovery has used its daily search allowance. Playback lookups are being preserved; cached songs remain available.'
         : 'The host browser has reached its conservative daily YouTube search limit. Cached songs remain available until the quota resets at midnight Pacific time.');
       e.budgetLimited = true; e.quotaExceeded = true;
+      if (purpose !== 'discovery') syncKnownOnly();
       throw e;
     }
     value.count++;
@@ -205,6 +206,18 @@
     lsDel(API_NEXT);
     note = quotaError().message;
     if (rctx) rctx.status(note);
+    syncKnownOnly();
+  }
+  // No song lookups are possible: no key, YouTube paused us for the day, or this browser's playback searches are spent.
+  // Then the room must choose only songs whose video is already known, or every other pick fails at once and the host
+  // sees a burst of skips (each one costs no time, so the room races through its queue).
+  function searchOff() { return !apiKey() || quotaPaused() || searchBudget().value.count >= SEARCH_DAILY_LIMIT; }
+  // Tell the room when that changes (checked on start, when the quota trips, and before each song, which catches midnight Pacific).
+  function syncKnownOnly() {
+    var want = on && searchOff();
+    if (want === knownOnlySent) return Promise.resolve();
+    knownOnlySent = want;
+    return setKnownOnly(want, apiKey() ? 'quota' : '');
   }
   function requestCancelled() {
     var e = new Error('YouTube request cancelled.');
@@ -666,10 +679,10 @@
     return known;
   }
   // Tell the room to choose only songs with a known video (no key), or from everything (key added, or YouTube stopped).
-  function setKnownOnly(on) {
+  function setKnownOnly(on, why) {
     var h = window.RoomBlendHost;
     if (!h) return Promise.resolve();
-    return fetch('/api/rooms/' + h.code + '/host/known-only', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, h.headers), body: JSON.stringify({ on: !!on }) }).catch(function () {});
+    return fetch('/api/rooms/' + h.code + '/host/known-only', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, h.headers), body: JSON.stringify({ on: !!on, why: why || '' }) }).catch(function () {});
   }
   function knownTrack(x, genres) { return { title: x.title, artist: x.artist, id: x.id, genres: genres, artwork: artworkFor(x.id) }; }
 
@@ -953,7 +966,7 @@
             if (!keyLooksRight(v)) { msg.textContent = 'That does not look like an API key. It is 39 letters and numbers.'; return; }
             if (v !== apiKey()) clearQuotaFuse();
             lsSet(KEY, v);
-            if (on) setKnownOnly(false); // search works now: the room may choose from everything again
+            syncKnownOnly(); // search may work now: the room may choose from everything again
             ctx.rerender();
           } })]),
           msg,
@@ -1006,7 +1019,8 @@
           });
         });
         on = true; busy = false;
-        await setKnownOnly(!apiKey()); // no key: the room chooses only songs whose video is known
+        knownOnlySent = null;
+        await syncKnownOnly(); // no key or no searches left today: the room chooses only songs whose video is known
         ctx.rerender(); ctx.changed();
       } catch (e) { busy = false; note = e.message; if (dock) dock.hidden = true; ctx.rerender(); }
     },
@@ -1017,7 +1031,7 @@
     enrichCatalogue: enrichCatalogue, // internal migration hook; normal users never need to invoke this
     cacheInfo: async function () { var db = await openCacheDb(); if (!db) return { mode: 'memory', warning: cacheWarning }; return new Promise(function (resolve) { var tx = db.transaction(DB_STORE, 'readonly'), req = tx.objectStore(DB_STORE).getAll(); req.onsuccess = function () { var rows = req.result.filter(function (x) { return x.expiresAt > Date.now(); }), pools = rows.filter(function (x) { return x.kind === 'pool'; }), feedback = rows.filter(function (x) { return x.kind === 'quality'; }); resolve({ mode: 'indexeddb', pools: pools.length, poolTracks: pools.reduce(function (n, x) { return n + (Array.isArray(x.value) ? x.value.length : 0); }, 0), searches: rows.filter(function (x) { return x.kind === 'search'; }).length, ratedVideos: feedback.length, playbackSuccesses: feedback.reduce(function (n, x) { return n + (x.value.successes || 0); }, 0), playbackFailures: feedback.reduce(function (n, x) { return n + (x.value.failures || 0); }, 0), warning: cacheWarning }); }; req.onerror = function () { resolve({ mode: 'indexeddb', warning: cacheWarning }); }; }); },
     extras: async function (genre, partners) {
-      if (!apiKey()) return qualityOrder((await knownSongs()).filter(function (x) { return (x.genres || []).indexOf(genre) >= 0; }).map(function (x) { return knownTrack(x, [genre]); }));
+      if (searchOff()) return qualityOrder((await knownSongs()).filter(function (x) { return (x.genres || []).indexOf(genre) >= 0; }).map(function (x) { return knownTrack(x, [genre]); }));
       var out = [], seen = {};
       try {
         var qs = window.Pools.queries(genre, 4, partners);
@@ -1032,7 +1046,7 @@
     // Era-qualified searches keep decade picks meaningful after the room expands them into genres.
     // Each query is cached like every other playlist, and tags only the genre it actually searched.
     eraTracks: async function (era, genre) {
-      if (!apiKey()) return []; // decades need a search; known songs already arrive through their genres
+      if (searchOff()) return []; // decades need a search; known songs already arrive through their genres
       try {
         var decade = { '50s': '1950s', '60s': '1960s', '70s': '1970s', '80s': '1980s', '90s': '1990s', '00s': '2000s' }[era] || era;
         var got = await poolQuery({ q: decade + ' ' + genre + ' hits', tags: [genre] });
@@ -1041,7 +1055,7 @@
     },
     // A named artist: one playlist search ("<artist> greatest hits"); the room keeps only that artist's songs.
     artistTracks: async function (name, genre) {
-      if (!apiKey()) return qualityOrder((await knownSongs()).filter(function (x) { return nameFit(name, x.artist) >= 0.99; }).map(function (x) { return knownTrack(x, (x.genres || []).slice(0, 3)); }));
+      if (searchOff()) return qualityOrder((await knownSongs()).filter(function (x) { return nameFit(name, x.artist) >= 0.99; }).map(function (x) { return knownTrack(x, (x.genres || []).slice(0, 3)); }));
       try {
         var handle = handleOf(name);
         if (handle) return qualityOrder((await handleSongs(name, handle)).map(function (t) { return { title: t.title, artist: t.artist, id: t.id, quality: t.quality, genres: t.genres && t.genres.length ? t.genres : [], artwork: artworkFor(t.id) }; }));
@@ -1056,14 +1070,27 @@
     importPlaylist: importPlaylist, // a pasted YouTube playlist -> songs with their videos (no key; used by House playlist)
     ready: function () { return on; },
     lastError: function () { return note; },
+    // Why the last song was skipped, for the server's log: not-found, blocked, too-long, quota, no-key, rate-limited.
+    lastReason: function () { return reason; },
     play: async function (track) {
       var attempt = ++playbackAttempt, isCurrent = function () { return attempt === playbackAttempt && on; };
       var ids;
+      reason = '';
       if (track.nid) ids = [track.nid]; // found by genre: already a known, embeddable video
       else if (track.yt) ids = [track.yt]; // from a pasted YouTube playlist: its own video, no search needed
-      else { try { ids = await search(track, isCurrent); } catch (e) { if (!e.cancelled) note = e.message; return e.quotaExceeded || e.skipTrack ? null : false; } }
+      else {
+        await syncKnownOnly(); // searches may have run out (or come back at midnight Pacific) since the last song
+        try { ids = await search(track, isCurrent); }
+        catch (e) {
+          if (!e.cancelled) note = e.message;
+          if (!(e.quotaExceeded || e.skipTrack)) return false;
+          reason = e.quotaExceeded ? 'quota' : e.noKey ? 'no-key' : 'rate-limited';
+          await syncKnownOnly(); // before the skip, so the room drops the other songs that would fail the same way
+          return null;
+        }
+      }
       if (!isCurrent()) return false;
-      if (!ids.length) { note = '"' + track.title + '" was not found on YouTube, so it was skipped.'; return null; }
+      if (!ids.length) { note = '"' + track.title + '" was not found on YouTube, so it was skipped.'; reason = 'not-found'; return null; }
       var tries = ids.slice(0, 4), longOnes = 0;
       for (var i = 0; i < tries.length; i++) {
         var r = await tryVideo(tries[i]);
@@ -1073,13 +1100,14 @@
         await recordPlayback(tries[i], false, track);
         await demote(track, tries[i]); // null: this video is unavailable or not embeddable, try the next one
       }
+      reason = longOnes && longOnes === tries.length ? 'too-long' : 'blocked';
       note = longOnes && longOnes === tries.length ? '"' + track.title + '" is too long for the jukebox (over ' + Math.round(window.Match.MAX_SONG_SECONDS / 60) + ' minutes), so it was skipped.'
         : '"' + track.title + '" has no playable video on YouTube, so it was skipped.';
       return null;
     },
     pause: function () { paused = true; try { player.pauseVideo(); } catch (e) { /* ignore */ } },
     resume: function () { paused = false; try { player.playVideo(); } catch (e) { /* ignore */ } },
-    stop: function () { playbackAttempt++; on = false; paused = true; try { if (player) player.stopVideo(); } catch (e) { /* ignore */ } cur = null; if (dock) dock.hidden = true; },
+    stop: function () { playbackAttempt++; on = false; knownOnlySent = null; paused = true; try { if (player) player.stopVideo(); } catch (e) { /* ignore */ } cur = null; if (dock) dock.hidden = true; },
     progress: function () {
       try {
         if (!player || typeof player.getDuration !== 'function' || typeof player.getCurrentTime !== 'function') return null;
