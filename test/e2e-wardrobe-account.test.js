@@ -18,8 +18,9 @@ const dlg = '[role=dialog][aria-modal=true]';
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch(); const errors = [];
   const page = async (w, h) => { const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const p = await ctx.newPage(); p.on('pageerror', (e) => errors.push(e.message)); await p.route(/^https:\/\//, (r) => r.abort()); return { ctx, p }; };
+  let lastHost = null;
   const room = async () => {
-    const { p } = await page(1280, 800);
+    const { p } = await page(1280, 800); lastHost = p;
     await p.goto(APP); await p.click('#start-room'); await p.waitForURL(/\/host\/[A-Z0-9]{5}$/);
     const code = p.url().split('/').pop();
     await p.evaluate((c) => fetch('/api/rooms/' + c + '/host/opts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-key': localStorage.getItem('rb-host-' + c) }, body: JSON.stringify({ settle: 0 }) }), code);
@@ -94,6 +95,10 @@ const dlg = '[role=dialog][aria-modal=true]';
     assert.ok(await C.p.evaluate(() => fetch('/api/auth/sign-in/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'ana@example.test', password: 'pw-123456' }) }).then((r) => r.ok)));
     const old = await C.p.evaluate((c) => fetch('/api/rooms/' + c + '/guests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana', genres: ['rock'] }) }).then((r) => r.json()), r3);
     await C.p.evaluate(([c, g]) => fetch('/api/rooms/' + c + '/guests/' + g.guestId, { method: 'DELETE', headers: { 'x-guest-id': g.guestId, 'x-guest-key': g.guestKey } }), [r3, old]);
+    // ...and this person owns the room (a host joining their own kept room from another browser): the forgotten guest must
+    // still be refused, not handed the owner's remote view, or the page waits for itself forever.
+    const hostKey = await lastHost.evaluate((c) => localStorage.getItem('rb-host-' + c), r3);
+    assert.ok(await C.p.evaluate(([c, k]) => fetch('/api/rooms/' + c + '/host/claim', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-key': k }, body: '{}' }).then((r) => r.ok), [r3, hostKey]));
     await openAs(C.ctx, r3, old);
     const refused = [];
     C.p.on('response', (r) => { if (/\/account$/.test(r.url()) && r.status() >= 400) refused.push(r.status() + ' ' + r.url()); });
@@ -105,7 +110,8 @@ const dlg = '[role=dialog][aria-modal=true]';
     assert.strictEqual(await C.p.getAttribute('#wardrobe-mount', 'data-gid'), now);
     assert.deepStrictEqual(refused, []);
     assert.strictEqual(await C.p.locator('.dr-item').count() > 0, true);
-    ok('a guest the room had forgotten rejoins, and their unlocks link to the new guest without "unknown guest" errors');
+    assert.match(await C.p.textContent('#gv-count'), /^1 person/);
+    ok('a guest the room had forgotten rejoins, even in a room their account owns, and their unlocks link to the new guest without "unknown guest" errors');
     assert.deepStrictEqual(errors, []); ok('no page errors');
   } catch (e) { console.error('FAILED: ' + (e && e.stack || e)); process.exitCode = 1; }
   finally { await browser.close(); srv.kill(); }

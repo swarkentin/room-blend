@@ -62,6 +62,12 @@ const CATALOG_ON = USE_DB || process.env.CATALOG_MEMORY === '1';
 // Deeper pages of each service's genre searches, found by one room and used by all (lib/sharedpool.js).
 const sharedPool = createSharedPool({ store, log: L });
 let dbReady = !USE_DB; // true once migrations ran and rooms were loaded
+const BOOT_AT = Date.now();
+// While the database is still loading rooms after a start (Neon can take seconds to wake), room requests wait for it and then get
+// a 503 rather than "room not found": a 404 makes a host's page restore the room from its own browser checkpoint, which may be
+// older than the database's, and the database copy is then skipped. After this long without a database, hosts' browsers may
+// restore rooms as they did before.
+const DB_WAIT_MS = Number(process.env.DB_WAIT_MS) || 90 * 1000;
 // Accounts (lib/auth.js). Optional, for hosts only. Off unless AUTH_PROVIDER is set. Swappable in tests.
 let auth = createAuth(process.env, L);
 
@@ -866,6 +872,11 @@ async function api(req, res, url) {
 
   const code = (parts[1] || '').toUpperCase();
 
+  if (parts[0] === 'rooms' && code && USE_DB && !dbReady && Date.now() - BOOT_AT < DB_WAIT_MS) {
+    await Promise.race([startDb(), new Promise((r) => setTimeout(r, 5000))]);
+    if (!dbReady) return sendJson(res, 503, { error: 'The server is starting. Try again in a moment.' });
+  }
+
   // POST /api/rooms/:code/restore  -> a host's browser brings back a room the server forgot (restart, redeploy, sleep).
   // The signed receipt proves this server issued that host key for that code, so nobody can claim a code they were never given.
   if (parts[0] === 'rooms' && parts[2] === 'restore' && parts.length === 3 && m === 'POST') {
@@ -928,7 +939,9 @@ async function api(req, res, url) {
     if (isHost()) role = 'host';
     else if ((guest = guestFor())) role = 'guest';
     else if (url.searchParams.get('screen') === '1') role = 'screen';
-    else if (auth.enabled) { const user = await auth.userFromRequest(req); if (user && room.ownerUserId === user.id) role = 'remote'; }
+    // Only the remote page asks for the remote view. A guest page whose guest the room forgot must get a 401 (so it rejoins),
+    // even when the person is signed in as the room's owner; before, it got the owner's view and waited for itself forever.
+    else if (auth.enabled && url.searchParams.get('remote') === '1') { const user = await auth.userFromRequest(req); if (user && room.ownerUserId === user.id) role = 'remote'; }
     if (!role) return sendJson(res, 401, { error: 'unknown key' });
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no', ...SECURITY });
     const sub = { res, role, guestId: guest && guest.id };

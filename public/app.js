@@ -204,7 +204,10 @@
         var tx = db.transaction(ROOM_STORE, 'readwrite'), store = tx.objectStore(ROOM_STORE), req = store.get(code);
         req.onsuccess = function () {
           // Multiple host tabs can checkpoint the same room. Never let a late, older response overwrite newer state.
-          if (req.result && Number(req.result.version) > Number(version)) return;
+          // Only a recent one counts: after a restart the room's version can restart lower than a checkpoint saved before it,
+          // and refusing every newer save then left this browser holding old settings for the next restore.
+          var r0 = req.result;
+          if (r0 && Number(r0.version) > Number(version) && Date.now() - (Number(r0.savedAt) || 0) < 60000) return;
           store.put({ code: code, snapshot: snapshot, version: version, savedAt: Date.now() });
         };
         tx.oncomplete = function () { resolve(true); };
@@ -2028,33 +2031,45 @@
     function connect() {
       if (es) es.close();
       es = new EventSource('/api/rooms/' + code + '/events?gid=' + encodeURIComponent(reg.id) + '&gkey=' + encodeURIComponent(reg.key));
-      es.onmessage = function (m) { try { renderLive(JSON.parse(m.data)); } catch (e) { console.error(e); } };
-      es.onerror = async function () {
-        if (es.readyState !== EventSource.CLOSED) return;
-        // Server restarted or dropped us: check the room, then rejoin quietly with the same picks.
-        var r;
-        try { r = await http('GET', '/api/rooms/' + code); } catch (e) { return setTimeout(connect, 4000); } // offline or mid-restart
-        if (r.status >= 500 || r.status === 429) return setTimeout(connect, 4000);
-        if (r.status === 404 || (r.ok && r.data && r.data.recoveryNeeded)) {
-          // A restart empties the room until its host's page brings it back. Keep trying for a few minutes.
-          if (!goneAt) goneAt = Date.now();
-          if (Date.now() - goneAt > 5 * 60 * 1000) return roomGone();
-          if ($('gv-me')) $('gv-me').textContent = 'The room is restarting. Reconnecting you…';
-          return setTimeout(connect, 4000);
-        }
-        goneAt = 0;
-        // The host may already have restored us with our original credentials. Check before creating
-        // a new guest, otherwise a reconnect racing the host would create a duplicate guest.
-        var check;
-        try { check = await http('POST', '/api/rooms/' + code + '/guests/' + reg.id + '/here', { idleSec: 0, hidden: document.visibilityState === 'hidden' }, auth()); }
-        catch (e) { return setTimeout(connect, 4000); }
-        if (check.ok) { connect(); return; }
-        if (check.status >= 500 || check.status === 429) return setTimeout(connect, 4000);
-        var j;
-        try { j = await http('POST', '/api/rooms/' + code + '/guests', { name: reg.name, genres: reg.genres, since: reg.since, artists: reg.artists, songs: reg.songs, lookupGenres: true }); } catch (e) { return setTimeout(connect, 4000); }
-        if (j.ok) { reg.id = j.data.guestId; reg.key = j.data.guestKey; saveReg(); connect(); }
-        else setTimeout(connect, 3000);
+      es.onmessage = function (m) {
+        var d; try { d = JSON.parse(m.data); } catch (e) { console.error(e); return; }
+        // The room no longer knows this guest (state without "me", or not a guest's view at all): rejoin, as after a dropped connection.
+        if (d.role !== 'guest' || !d.me) { es.close(); recover(true); return; }
+        try { renderLive(d); } catch (e) { console.error(e); }
       };
+      es.onerror = function () { if (es.readyState === EventSource.CLOSED) recover(); };
+    }
+    var recovering = false;
+    // forgotten: the room answered without this guest in it, so there is no point asking whether it still knows them.
+    async function recover(forgotten) {
+      if (recovering) return;
+      recovering = true;
+      try { await rejoin(forgotten); } finally { recovering = false; }
+    }
+    async function rejoin(forgotten) {
+      // Server restarted or dropped us: check the room, then rejoin quietly with the same picks.
+      var r;
+      try { r = await http('GET', '/api/rooms/' + code); } catch (e) { return setTimeout(connect, 4000); } // offline or mid-restart
+      if (r.status >= 500 || r.status === 429) return setTimeout(connect, 4000);
+      if (r.status === 404 || (r.ok && r.data && r.data.recoveryNeeded)) {
+        // A restart empties the room until its host's page brings it back. Keep trying for a few minutes.
+        if (!goneAt) goneAt = Date.now();
+        if (Date.now() - goneAt > 5 * 60 * 1000) return roomGone();
+        if ($('gv-me')) $('gv-me').textContent = 'The room is restarting. Reconnecting you…';
+        return setTimeout(connect, 4000);
+      }
+      goneAt = 0;
+      // The host may already have restored us with our original credentials. Check before creating
+      // a new guest, otherwise a reconnect racing the host would create a duplicate guest.
+      var check = { ok: false, status: 401 };
+      if (!forgotten) try { check = await http('POST', '/api/rooms/' + code + '/guests/' + reg.id + '/here', { idleSec: 0, hidden: document.visibilityState === 'hidden' }, auth()); }
+      catch (e) { return setTimeout(connect, 4000); }
+      if (check.ok) { connect(); return; }
+      if (check.status >= 500 || check.status === 429) return setTimeout(connect, 4000);
+      var j;
+      try { j = await http('POST', '/api/rooms/' + code + '/guests', { name: reg.name, genres: reg.genres, since: reg.since, artists: reg.artists, songs: reg.songs, lookupGenres: true }); } catch (e) { return setTimeout(connect, 4000); }
+      if (j.ok) { reg.id = j.data.guestId; reg.key = j.data.guestKey; saveReg(); connect(); }
+        else setTimeout(connect, 3000);
     }
 
     if (reg) { showLive(); } else showForm(false);

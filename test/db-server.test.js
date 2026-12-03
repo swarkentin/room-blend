@@ -83,6 +83,21 @@ function req(method, p, body, headers = {}) {
   assert.strictEqual((await req('GET', `/api/rooms/${code}/host/recap`, undefined, H)).json.recap.songs, songsBefore, 'the recap survives a restart');
   ok('every play is logged anonymously, with votes, and the host can ask for a recap');
 
+  // ---------- a slow database at start-up: rooms wait for it instead of being "not found" ----------
+  // A 404 here made the host's page restore the room from its own (possibly older) browser checkpoint, and the database copy
+  // was then skipped: the host's "Play a style" picks seemed to vanish after a redeploy.
+  assert.strictEqual((await req('POST', `/api/rooms/${code}/host/house`, { enabled: true, use: 'style', genres: ['blues', 'soul'], playlistOn: false }, H)).status, 200);
+  assert.strictEqual(await App.flushRooms(), true);
+  const init = store.init;
+  store.init = async (...a) => { await new Promise((r) => setTimeout(r, 1200)); return init.apply(store, a); };
+  const restarting = App.restartForTest();
+  const early = await req('GET', `/api/rooms/${code}`);
+  store.init = init; await restarting;
+  assert.strictEqual(early.status, 200, 'the room is found once the database is up, not refused while it starts');
+  assert.deepStrictEqual(rooms.get(code).house.genres, ['blues', 'soul']);
+  assert.strictEqual(rooms.get(code).recoveryNeeded, false);
+  ok('while the database starts, room requests wait for it, so the host keeps its house style');
+
   // an unreadable checkpoint (secret changed) falls back to the host's browser instead of losing the room
   await store.saveSnapshot(second.code, 'v1.AAAA.BBBB.CCCC', 9999);
   await App.restartForTest();
