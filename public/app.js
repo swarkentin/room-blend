@@ -1193,7 +1193,7 @@
       S.playing = track.id;
       var r = await P.play(track);
       if (S.playing !== track.id) return;
-      if (r === null) { S.status = P.lastError ? P.lastError() : 'That song could not be played, so it was skipped.'; renderSource(); post('player', { event: 'unplayable', trackId: track.id }); return; }
+      if (r === null) { S.status = P.lastError ? P.lastError() : 'That song could not be played, so it was skipped.'; renderSource(); post('player', { event: 'unplayable', reason: P.lastReason ? P.lastReason() : '', trackId: track.id }); return; }
       if (!r) { S.playing = null; S.status = P.lastError ? P.lastError() : 'Could not start playback.'; renderSource(); }
       else {
         // Trigger visual effects only after the provider confirms playback; selected-but-unplayable
