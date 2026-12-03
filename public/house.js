@@ -126,18 +126,19 @@
     plHead.append(plH, plStatus); plCard.appendChild(plHead);
     var cols = el('div', 'pl-cols');
     var side = el('div', 'pl-side');
+    var sideHead = el('div', 'pl-side-head');
+    var newBtn = el('button', 'btn small', '+ New'); newBtn.type = 'button'; newBtn.id = 'pl-new'; newBtn.setAttribute('aria-label', 'New playlist');
+    sideHead.append(el('span', 'pl-side-label', 'Your playlists'), newBtn);
     var lib = el('ul', 'pl-lib'); lib.id = 'pl-library'; lib.setAttribute('aria-label', 'Your playlists');
-    var newBtn = el('button', 'btn small', '+ New playlist'); newBtn.type = 'button'; newBtn.id = 'pl-new';
     var where = el('p', 'hint pl-where');
-    side.append(lib, newBtn, where);
+    side.append(sideHead, lib, where);
     var main = el('div', 'pl-main');
-    var edHead = el('div', 'pl-edhead');
-    var playBtn = el('button', 'btn small primary', 'Play in this room'); playBtn.type = 'button'; playBtn.id = 'pl-play';
-    var delBtn = el('button', 'btn small ghost', 'Delete'); delBtn.type = 'button'; delBtn.id = 'pl-delete';
-    var playingTag = el('span', 'pl-playing', 'Playing in this room'); playingTag.id = 'pl-playing';
-    edHead.append(playingTag, playBtn, delBtn);
+    var playBtn = el('button', 'btn primary', '▶ Play in this room'); playBtn.type = 'button'; playBtn.id = 'pl-play';
+    var delBtn = el('button', 'btn ghost pl-del', 'Delete'); delBtn.type = 'button'; delBtn.id = 'pl-delete'; delBtn.title = 'Delete this playlist from your account';
+    var playingTag = el('span', 'pl-pill pl-playing', 'Playing in this room'); playingTag.id = 'pl-playing';
     var editor = E.create(function () { editorChanged(); });
-    main.append(edHead, editor.el);
+    editor.actions.append(playingTag, playBtn, delBtn);
+    main.append(editor.el);
     cols.append(side, main); plCard.appendChild(cols);
     box.appendChild(plCard);
 
@@ -246,7 +247,13 @@
         var b = el('button', 'pl-item'); b.type = 'button';
         var on = u.editing && (u.editing.id || null) === (p.id || null);
         b.setAttribute('aria-current', on ? 'true' : 'false');
-        b.append(el('span', 'pl-item-name', p.name), el('span', 'pl-item-meta', songs(p.count) + (isRoomPl(p) ? ' · playing here' : p.roomOnly ? ' · this room only' : '')));
+        // The open one shows its name as it is being typed.
+        var name = on ? editor.get().name : p.name, count = on ? editor.get().songs.length : p.count;
+        var text = el('span', 'pl-item-text');
+        var meta = el('span', 'pl-item-meta', songs(count) + (p.roomOnly ? ' · this room only' : ''));
+        if (isRoomPl(p)) { meta.append(' · '); meta.appendChild(el('span', 'pl-live', 'Playing here')); }
+        text.append(el('span', 'pl-item-name', name), meta);
+        b.append(E.cover(name, null), text);
         b.addEventListener('click', function () { openPlaylist(p.id); });
         li.appendChild(b); lib.appendChild(li);
       });
@@ -298,6 +305,7 @@
     // Save the open playlist: to the account library, and to the room too when it is the one playing here.
     function editorChanged() {
       plStatus.textContent = 'Saving…';
+      renderLibrary();
       clearTimeout(u.plTimer);
       u.plTimer = setTimeout(function () { flushPlaylist(); }, SAVE_MS);
     }

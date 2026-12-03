@@ -68,6 +68,23 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     await host.getByRole('button', { name: 'Remove Ash Crown' }).click();
     assert.strictEqual(await host.locator('#pl-songs li').count(), 6);
     ok('songs can be moved and removed');
+    assert.ok(/Removed Ash Crown/.test(await host.textContent('.pl-undo')));
+    await host.click('#pl-undo');
+    assert.strictEqual(await host.locator('#pl-songs li').count(), 7);
+    assert.strictEqual((await host.$$eval('#pl-songs li .sr-title', (els) => els.map((e) => e.textContent)))[6], 'Ash Crown', 'back where it was');
+    assert.ok(await host.isHidden('.pl-undo'));
+    await host.getByRole('button', { name: 'Remove Ash Crown' }).click();
+    ok('a removed song can be brought back with Undo');
+    const titlesNow = async () => host.$$eval('#pl-songs li .sr-title', (els) => els.map((e) => e.textContent));
+    const before = await titlesNow();
+    await host.dragAndDrop('#pl-songs li:nth-child(1) .pl-num', '#pl-songs li:nth-child(3) .sr-text', { targetPosition: { x: 5, y: 30 } });
+    await until(async () => (await titlesNow())[0] !== before[0], 3000, 'dragged');
+    const after = await titlesNow();
+    assert.deepStrictEqual(after, [before[1], before[2], before[0]].concat(before.slice(3)), after.join(' | '));
+    await host.dragAndDrop('#pl-songs li:nth-child(3) .pl-num', '#pl-songs li:nth-child(1) .sr-text', { targetPosition: { x: 5, y: 2 } });
+    await until(async () => JSON.stringify(await titlesNow()) === JSON.stringify(before), 3000, 'dragged back');
+    ok('songs can be dragged into a new place');
+    assert.ok(await host.isHidden('#pl-filter'), 'a short playlist has no find box');
 
     // ---- previews: one at a time, on this device ----
     await host.evaluate(() => { window.__previews = []; HTMLMediaElement.prototype.play = function () { window.__previews.push(this.src); return Promise.resolve(); }; HTMLMediaElement.prototype.pause = function () {}; });
@@ -76,7 +93,7 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     await until(async () => (await firstPreview.getAttribute('aria-pressed')) === 'true', 3000, 'preview on');
     await host.locator('#pl-songs li', { hasText: 'Night Ferry' }).getByRole('button', { name: 'Preview' }).click();
     assert.strictEqual(await host.locator('#playlists button[aria-pressed="true"]').count(), 1, 'starting a preview stops the last');
-    assert.strictEqual(await firstPreview.textContent(), 'Preview');
+    assert.strictEqual(await firstPreview.getAttribute('aria-pressed'), 'false');
     assert.deepStrictEqual((await host.evaluate(() => window.__previews)).map((u) => decodeURIComponent(u.split('/').pop())), ['Blue Lantern.mp3', 'Night Ferry.mp3']);
     ok('a 30-second preview plays on the host\'s device, one at a time');
 
@@ -90,7 +107,7 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     assert.ok(titles.includes((await host.textContent('#now-title')).trim()), 'it plays a playlist song: ' + await host.textContent('#now-title'));
     await until(async () => /House music: “Friday patio”\./.test(await host.textContent('#now-house')), 6000, 'the line under Now playing');
     assert.ok(/From the house playlist/.test(await host.textContent('#now-why')), await host.textContent('#now-why'));
-    assert.ok(/Friday patio[\s\S]*6 songs · playing here/.test(await host.textContent('#pl-library')), await host.textContent('#pl-library'));
+    assert.ok(/Friday patio[\s\S]*6 songs[\s\S]*Playing here/.test(await host.textContent('#pl-library')), await host.textContent('#pl-library'));
     ok('the playlist saves as it is edited, and with "Play a playlist" the room starts on it with nobody here');
 
     // ---- a jazz fan arrives and pulls the jazz forward ----
@@ -135,6 +152,18 @@ const ALBUM = [song('Harbour Lights', 'Ora Quintet', { genres: ['jazz'] }), song
     await host.check('#house-use-playlist');
     assert.strictEqual(await host.locator('#pl-songs li').count(), 6, 'switching back finds the playlist as it was');
     ok('choosing "Guests’ picks only" keeps the playlist with the room without playing it');
+
+    // ---- a longer playlist can be searched; reordering waits until the search is cleared ----
+    await host.evaluate(() => window.RoomBlendHouse.addSongs(null, ['Tide Pool', 'Iron Lung', 'Copper Sky', 'Quiet Hours'].map((t) => ({ title: t, artist: 'Various', duration: 180 }))));
+    await until(async () => (await host.locator('#pl-songs li').count()) === 10, 6000, 'ten songs');
+    assert.ok(await host.isVisible('#pl-filter'));
+    await host.fill('#pl-filter', 'iron');
+    assert.deepStrictEqual(await host.$$eval('#pl-songs li .sr-title', (els) => els.map((e) => e.textContent)), ['Iron Tide', 'Iron Lung']);
+    assert.ok(/2 of 10/.test(await host.textContent('.pl-filter-note')));
+    assert.strictEqual(await host.locator('#pl-songs [data-act="up"]:visible').count(), 0, 'no arrows while searching');
+    await host.press('#pl-filter', 'Escape');
+    assert.strictEqual(await host.locator('#pl-songs li').count(), 10);
+    ok('a longer playlist can be searched, and Escape brings the whole list back');
 
     assert.deepStrictEqual(errors, [], 'no browser errors: ' + errors.join(' | ')); ok('no browser errors');
     console.log('\n' + passed + ' checks passed');
