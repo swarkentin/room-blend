@@ -956,7 +956,7 @@
       if (document.activeElement !== $('s-duel-w')) $('s-duel-w').value = w;
       duelOutputs(n, w);
       $('s-duel-n').disabled = $('s-duel-w').disabled = o.enabled === false;
-      $('duel-cancel').hidden = !(st.fight && st.fight.phase !== 'over');
+      $('duel-cancel').hidden = !(st.fight && st.fight.phase !== 'over' && st.fight.phase !== 'finish');   // a decided duel cannot be called off
     }
     $('duel-on').addEventListener('change', function () { post('fights', { enabled: this.checked }); });
     [['s-duel-n', 'perWindow'], ['s-duel-w', 'windowMin']].forEach(function (p) {

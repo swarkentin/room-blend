@@ -785,6 +785,67 @@ a.btn.primary { color: var(--on-primary, #fff); }
   @keyframes hud-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 }
 
+/* Finishers ("Finales"). Selectors carry .is-fighting so they outrank the mood and dance animations.
+    During "Finish them!" the loser stands dazed and the winner powers up; then one cartoon finisher plays.
+   Everyone bounces back when the duel clears. Without motion, each shows its end state and its prop, still. */
+.av.is-fighting.is-finisher .av-sprite { --col: 6; filter: drop-shadow(0 0 10px #ffd166) drop-shadow(0 0 22px #ff9f1c); }
+.av.is-finisher .av-status { color: #ffd166; }
+.av.in-ring .av-unlock { bottom: calc(100% + var(--av-w) * .44 + 5.4em); }   /* above a fighter's status, name and health */
+.av.is-dazed .av-flip::after { content: '✦ ✧ ✦'; position: absolute; left: 50%; bottom: calc(var(--av-w) * 1.62); color: #ffd166; font: 700 calc(var(--av-w) * .2)/1 var(--font-display, system-ui); white-space: nowrap; transform: translateX(-50%); text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+.av-finale { position: absolute; left: 50%; z-index: 5; pointer-events: none; transform: translateX(-50%); }
+.av-finale svg { display: block; width: 100%; height: 100%; }
+.fp-micdrop { bottom: calc(var(--av-w) * .38); width: calc(var(--av-w) * .5); height: calc(var(--av-w) * 1.5); }
+.av.is-fighting.fin-micdrop .av-sprite { transform: scale(1.65, .3); }
+.fp-bassdrop { z-index: -1; bottom: 0; width: calc(var(--av-w) * .85); height: calc(var(--av-w) * 1.4); transform: translateX(-125%); }
+.av.face-left .fp-bassdrop { transform: translateX(25%); }
+.fp-bassdrop::after { content: ''; position: absolute; left: 50%; top: 62%; width: 40%; aspect-ratio: 1; border: 4px solid #72dfd1; border-radius: 50%; opacity: 0; transform: translate(-50%, -50%); }
+.av.is-fighting.fin-bassdrop .av-sprite { opacity: .15; }
+.fp-shred { bottom: calc(var(--av-w) * 1.45); width: calc(var(--av-w) * .5); height: calc(var(--av-w) * 1.3); }
+.fp-shred svg { filter: drop-shadow(0 0 14px #ffe14d); }
+.fp-smoke { position: absolute; left: 30%; bottom: calc(var(--av-w) * -.15); width: calc(var(--av-w) * .28); aspect-ratio: 1; border-radius: 50%; background: #8a93a6; opacity: .7; }
+.fp-smoke.s2 { left: 55%; width: calc(var(--av-w) * .22); } .fp-smoke.s3 { left: 10%; width: calc(var(--av-w) * .18); }
+.av.is-fighting.fin-shred .av-sprite { filter: brightness(.3) sepia(.4); }
+.fp-scratch { z-index: -1; bottom: calc(var(--av-w) * -.35); width: calc(var(--av-w) * 1.5); height: calc(var(--av-w) * 1.5); transform: translateX(-50%) scaleY(.32); }
+.av.is-fighting.fin-scratch .av-sprite { opacity: .15; }
+@media (prefers-reduced-motion: no-preference) {
+  .av.is-fighting.is-finisher .av-sprite { animation: fin-power .45s ease-in-out infinite alternate; }
+  .av.is-fighting.is-dazed .av-sprite { animation: fin-daze 1.1s ease-in-out infinite; }
+  .av.is-dazed .av-flip::after { animation: fin-stars 1.1s linear infinite; }
+  @keyframes fin-power { from { transform: scale(1.3); } to { transform: scale(1.36) translateY(-2%); } }
+  @keyframes fin-daze { 0%, 100% { transform: scale(1.3) rotate(-6deg); } 50% { transform: scale(1.3) rotate(6deg); } }
+  @keyframes fin-stars { 0% { transform: translateX(-60%) scaleX(1); } 50% { transform: translateX(-40%) scaleX(-1); } 100% { transform: translateX(-60%) scaleX(1); } }
+  /* Mic Drop: the mic falls from the rafters, bounces, and the loser goes flat. */
+  .fp-micdrop { animation: fin-fall 1.1s cubic-bezier(.55,0,1,.45) both; }
+  .av.is-fighting.fin-micdrop .av-sprite { animation: fin-squash 2.4s ease-out both; }
+  @keyframes fin-fall { 0% { transform: translate(-50%, -90vh); } 60% { transform: translate(-50%, 0); } 72% { transform: translate(-50%, -12%) rotate(4deg); } 84%, 100% { transform: translate(-50%, 0); } }
+  @keyframes fin-squash { 0%, 26% { transform: scale(1.3); } 30% { transform: scale(1.85, .2); } 38% { transform: scale(1.5, .36); } 100% { transform: scale(1.65, .3); } }
+  /* Bass Drop: a speaker stack rises behind the winner, thumps, and the shockwave sends the loser spinning off stage. */
+  .fp-bassdrop { animation: fin-rise .5s cubic-bezier(.2,1.5,.4,1) both, fin-thump .3s .6s ease-in-out 5 alternate; }
+  .fp-bassdrop::after { animation: fin-wave .7s .6s ease-out 4; }
+  .av.is-fighting.fin-bassdrop .av-sprite { animation: fin-blast 2.6s ease-in both; }
+  @keyframes fin-rise { from { opacity: 0; scale: .2; } to { opacity: 1; scale: 1; } }
+  @keyframes fin-thump { from { scale: 1; } to { scale: 1.08 1.04; } }
+  @keyframes fin-wave { from { opacity: .9; width: 40%; } to { opacity: 0; width: 900%; } }
+  @keyframes fin-blast { 0%, 22% { transform: scale(1.3); opacity: 1; } 26%, 34% { transform: scale(1.3) translateX(-6%) rotate(-4deg); } 30% { transform: scale(1.3) translateX(6%) rotate(4deg); } 40% { transform: scale(1.3) translateX(-60%) translateY(-20%) rotate(-90deg); opacity: 1; } 100% { transform: scale(1.1) translateX(-1400%) translateY(-260%) rotate(-1080deg); opacity: 0; } }
+  /* Shred Storm: lightning flickers down, the loser lights up, then stands there singed while smoke drifts up. */
+  .fp-shred svg { animation: fin-bolt 1.4s steps(1) both; }
+  .fp-smoke { animation: fin-smoke 1.8s 1s ease-out infinite; opacity: 0; }
+  .fp-smoke.s2 { animation-delay: 1.5s; } .fp-smoke.s3 { animation-delay: 2s; }
+  .av.is-fighting.fin-shred .av-sprite { animation: fin-zap 2s ease-out both; }
+  @keyframes fin-bolt { 0%, 15% { opacity: 0; } 20%, 32%, 44% { opacity: 1; } 26%, 38% { opacity: .2; } 56%, 100% { opacity: 0; } }
+  @keyframes fin-smoke { 0% { opacity: .75; transform: translateY(0) scale(.6); } 100% { opacity: 0; transform: translateY(calc(var(--av-w) * -.9)) scale(1.6); } }
+  @keyframes fin-zap { 0%, 18% { transform: scale(1.3); filter: none; } 22%, 34%, 46% { transform: scale(1.34) translateX(-3%); filter: brightness(3) saturate(0); } 28%, 40% { transform: scale(1.34) translateX(3%); filter: brightness(.6); } 60%, 100% { transform: scale(1.3); filter: brightness(.3) sepia(.4); } }
+  /* Record Scratch: a record spins up under their feet, scratches back and forth, then flings them off. */
+  .fp-scratch { animation: fin-disc 2.6s ease-in both; }
+  .av.face-left .fp-scratch { animation-name: fin-disc-r; }
+  .fp-scratch svg { animation: fin-spin .5s linear infinite; }
+  .av.is-fighting.fin-scratch .av-sprite { animation: fin-whirl 2.6s ease-in both; }
+  @keyframes fin-disc { 0% { opacity: 0; scale: .1; } 15%, 70% { opacity: 1; scale: 1; translate: 0; } 100% { opacity: 0; translate: -1200% 0; } }
+  @keyframes fin-disc-r { 0% { opacity: 0; scale: .1; } 15%, 70% { opacity: 1; scale: 1; translate: 0; } 100% { opacity: 0; translate: 1200% 0; } }
+  @keyframes fin-spin { to { transform: rotate(360deg); } }
+  @keyframes fin-whirl { 0%, 15% { transform: scale(1.3); opacity: 1; } 25% { transform: scale(-1.3, 1.3); } 35% { transform: scale(1.3); } 45% { transform: scale(-1.3, 1.3); } 52% { transform: scale(1.3); } 58% { transform: scale(-1.3, 1.3); } 64%, 70% { transform: scale(1.3); opacity: 1; } 100% { transform: scale(.6) translateX(-1500%); opacity: 0; } }
+}
+
 /* The big screen. Fixed over the cast view, never catching clicks. */
 .tv-cast.has-fight .tv-cast-main, .tv-cast.has-fight .tv-cast-rail, .tv-cast.has-fight .tv-cast-top { opacity: .22; filter: blur(3px); }
 .tv-cast.has-fight .tv-cast-avatars { z-index: 4; }   /* fighters, and their floating damage numbers, stay in front of the move cards */
@@ -822,12 +883,21 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .tvf-move.is-winner { border-color: #ffd166; color: #ffd166; box-shadow: 0 0 36px rgba(255,209,102,.5); transform: scale(1.1); }
 .tvf-move.is-loser { opacity: .55; filter: saturate(.4); }
 .tvf-move.is-draw { border-color: #9eabc0; }
+.tvf-combos { display: flex; flex-wrap: wrap; justify-content: center; gap: 3vw; }
+.tvf-combo { display: grid; justify-items: center; gap: 6px; min-width: clamp(180px, 20vw, 320px); padding: 14px 24px; border: 3px solid #ffd166; border-radius: 18px; background: rgba(11,16,25,.88); box-shadow: 0 0 36px rgba(255,209,102,.35); }
+.tvf-combo-title { color: #ffd166; font: 800 clamp(20px, 2.6vw, 42px)/1.1 var(--font-display, system-ui); }
+.tvf-combo-code { font: 800 clamp(30px, 4vw, 64px)/1 var(--font-mono, monospace); letter-spacing: .2em; }
+.tvf-combo-text { max-width: 22ch; color: #b6c0d0; font-size: clamp(12px, 1.2vw, 19px); line-height: 1.3; }
+.tvf-head.is-finale { color: #ffd166; }
 @media (prefers-reduced-motion: no-preference) {
   .tvf-head.is-fight { animation: tvf-slam .55s cubic-bezier(.2,1.6,.4,1); }
   .tvf-head.is-win { animation: tvf-slam .6s cubic-bezier(.2,1.6,.4,1); }
   .tvf-chaos { animation: tvf-card .7s cubic-bezier(.2,1.4,.4,1); }
   .tvf-move { animation: tvf-flip .5s cubic-bezier(.2,1.3,.4,1) both; }
   .tvf-move.is-b { animation-delay: .12s; }
+  .tvf-combo { animation: tvf-card .6s cubic-bezier(.2,1.4,.4,1) both; }
+  .tvf-combo + .tvf-combo { animation-delay: .15s; }
+  .tvf-head.is-finale { animation: tvf-slam .6s 1.2s cubic-bezier(.2,1.6,.4,1) both; }
   @keyframes tvf-slam { 0% { transform: scale(2.6); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
   @keyframes tvf-card { 0% { transform: rotate(-8deg) scale(.3); opacity: 0; } 100% { transform: rotate(0) scale(1); opacity: 1; } }
   @keyframes tvf-flip { 0% { transform: rotateY(90deg) scale(.7); opacity: 0; } 100% { opacity: 1; } }
@@ -835,6 +905,33 @@ a.btn.primary { color: var(--on-primary, #fff); }
 
 /* A guest's phone. */
 .duel-panel { display: grid; gap: 12px; }
+.duel-panel > .sec-h { flex-wrap: wrap; align-items: center; row-gap: 4px; }
+.duel-title { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.duel-title-ic { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #7c3aed, #db2777); color: #ffd166; }
+.duel-title-ic svg { width: 18px; height: 18px; fill: currentColor; }
+/* The pill: points guests to duels from anywhere on the page. Sits above the home indicator, never wider than a phone. */
+.duel-pill { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); z-index: 40; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(92vw, 420px); padding: 8px 10px 8px 8px; border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: var(--now-bg); color: var(--now-fg); box-shadow: 0 10px 30px rgba(0,0,0,.35); font: inherit; text-align: left; transform: translateX(-50%); touch-action: manipulation; cursor: pointer; }
+.duel-pill[hidden] { display: none; }
+body.has-duel-pill { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+.duel-pill-ic { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, #7c3aed, #db2777); color: #ffd166; }
+.duel-pill-ic svg { width: 19px; height: 19px; fill: currentColor; }
+.duel-pill-txt { display: grid; min-width: 0; line-height: 1.2; }
+.duel-pill-txt strong { overflow: hidden; font-size: 15px; text-overflow: ellipsis; white-space: nowrap; }
+.duel-pill-txt small { overflow: hidden; color: var(--now-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.duel-pill-txt small:empty { display: none; }
+.duel-pill-x { display: grid; flex: none; place-items: center; width: 28px; height: 28px; margin-left: 2px; border-radius: 50%; color: var(--now-muted); font-size: 20px; line-height: 1; }
+.duel-pill-x:hover { background: rgba(255,255,255,.1); color: var(--now-fg); }
+.duel-pill-x[hidden] { display: none; }
+.duel-pill.is-urgent { padding-right: 18px; border-color: #ffd166; background: linear-gradient(135deg, #7c3aed, #db2777); }
+.duel-pill.is-urgent .duel-pill-ic { background: #ffd166; color: #7c3aed; }
+.duel-pill.is-urgent .duel-pill-txt small { color: rgba(255,255,255,.85); }
+.duel-pill.is-live, .duel-pill.is-watch { padding-right: 18px; }
+@media (prefers-reduced-motion: no-preference) {
+  .duel-pill:not([hidden]) { animation: duel-pill-in .35s cubic-bezier(.2,1.3,.4,1); }
+  .duel-pill.is-urgent { animation: duel-pill-in .35s cubic-bezier(.2,1.3,.4,1), duel-pill-glow 1.1s .35s ease-in-out infinite alternate; }
+  @keyframes duel-pill-in { from { opacity: 0; transform: translate(-50%, 18px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes duel-pill-glow { from { box-shadow: 0 10px 30px rgba(0,0,0,.35), 0 0 0 0 rgba(255,209,102,0); } to { box-shadow: 0 10px 30px rgba(0,0,0,.35), 0 0 0 6px rgba(255,209,102,.35); } }
+}
 .duel-panel[hidden], .duel-panel [hidden] { display: none; }
 .duel-roster { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .duel-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
@@ -868,6 +965,19 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .duel-move.is-chosen { border-color: var(--ink); background: var(--ink); color: var(--bg); }
 .duel-move.is-chosen .duel-move-beats { color: inherit; opacity: .75; }
 .duel-move.is-chosen .ic-cut { stroke: var(--ink); }
+.duel-finish { display: grid; gap: 10px; }
+.duel-combos { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.duel-combo { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid #ffd166; border-radius: 10px; background: color-mix(in srgb, #ffd166 12%, var(--surface)); }
+.duel-combo-code { display: flex; gap: 6px; font: 800 20px/1 var(--font-mono, monospace); }
+.duel-combo-code b { min-width: 1em; text-align: center; opacity: .55; }
+.duel-combo-code b.is-hit { color: var(--warn); opacity: 1; }
+.duel-entered { min-height: 1.4em; text-align: center; font: 800 22px/1.2 var(--font-mono, monospace); letter-spacing: .15em; }
+.duel-pad { display: grid; grid-template-columns: repeat(3, minmax(64px, 1fr)); grid-template-areas: ". up ." "left . right" ". down ."; gap: 8px; justify-content: center; }
+.duel-arrow { min-height: 64px; border: 2px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); font: 800 28px/1 var(--font-mono, monospace); touch-action: manipulation; }
+.duel-arrow.is-up { grid-area: up; } .duel-arrow.is-down { grid-area: down; } .duel-arrow.is-left { grid-area: left; } .duel-arrow.is-right { grid-area: right; }
+.duel-arrow:active:not(:disabled) { transform: scale(.94); background: #ffd166; color: #0b1019; }
+.duel-arrow:disabled { opacity: .45; }
+.duel-fin-msg:empty { display: none; }
 
 /* ---- recap.js: "Night in review" panel (begin) ---- */
 .recap-body { display: grid; gap: 12px; margin-top: 10px; }
