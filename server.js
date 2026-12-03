@@ -1151,7 +1151,7 @@ async function api(req, res, url) {
       }
       else if (body.event === 'remote-ack' && room.remoteCommand && body.commandId === room.remoteCommand.id) { room.remotePaused = body.paused === true; room.remoteCommand = null; }
       else if (body.event === 'pause-state') room.remotePaused = body.paused === true;
-      else if (body.event === 'unplayable') room.skipUnplayable();
+      else if (body.event === 'unplayable') room.skipUnplayable(body.reason === 'too-long' ? 'too-long' : '');
     }
     else if (act === 'library' && m === 'POST') {
       const r = room.setLibrary(body.provider, body.label, body.tracks, body.refresh === true);

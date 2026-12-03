@@ -42,7 +42,7 @@ addVid('plA7', 'Dave Brubeck - Take Five (Cover Version)', 'Fan Covers', 'PT5M24
 addVid('plA8', 'Nina Simone - Feeling Good (Official Remix)', 'Remix Channel', 'PT2M55S');
 addVid('plA9', 'Ella Fitzgerald - Cheek to Cheek (Lyric Video)', 'Fan Lyrics', 'PT4M0S');
 for (let i = 0; i < 14; i++) addVid('plB' + i, 'Pool Artist ' + i + ' - Pool Tune ' + i + ' (Official Video)', 'Pool Artist ' + i, 'PT3M30S');
-const CHAN = 'UCdjcrocs0123456789abcde', CITEMS = [['chC1', 'Sock Hop Anthem', 'Some melodic #dawless #jungle played on the #mc707 #minifreak.\n\n#synth #electronicmusic #vibes #junglemusic #dub #idm #club #music'], ['chC2', 'DJ Crocs n Socks - Slide Into Friday', '#techno #technomusic #synth'], ['chC3', 'Night Drive (Remix)', 'Late one.']].map(([id, title, description]) => { VIDEOS[id] = { id, snippet: { title, description, channelTitle: 'DJ Crocs n Socks' }, contentDetails: { duration: id === 'chC3' ? 'PT12M5S' : 'PT3M20S' }, status: { embeddable: true, privacyStatus: 'public' } }; return { snippet: { title, resourceId: { videoId: id } } }; });
+const CHAN = 'UCdjcrocs0123456789abcde', CITEMS = [['chC1', 'Sock Hop Anthem', 'Some melodic #dawless #jungle played on the #mc707 #minifreak.\n\n#synth #electronicmusic #vibes #junglemusic #dub #idm #club #music'], ['chC2', 'DJ Crocs n Socks - Slide Into Friday', '#techno #technomusic #synth'], ['chC3', 'Night Drive (Remix)', 'Late one.'], ['chC4', 'Warehouse Session', 'Recorded Saturday.']].map(([id, title, description]) => { VIDEOS[id] = { id, snippet: { title, description, channelTitle: 'DJ Crocs n Socks' }, contentDetails: { duration: id === 'chC3' ? 'PT8M5S' : id === 'chC4' ? 'PT41M10S' : 'PT3M20S' }, status: { embeddable: true, privacyStatus: 'public' } }; return { snippet: { title, resourceId: { videoId: id } } }; });
 const ZITEMS = [['plZ1', 'Zed Obscure - Zed Song One'], ['plZ2', 'Zed Obscure - Zed Song Two'], ['plZ3', 'Someone Else - Not Zed']].map(([id, title]) => { VIDEOS[id] = { id, snippet: { title, channelTitle: title.split(' - ')[0] }, contentDetails: { duration: 'PT3M10S' }, status: { embeddable: true, privacyStatus: 'public' } }; return { snippet: { title, resourceId: { videoId: id } } }; });
 PLITEMS.push({ snippet: { title: 'Private video', resourceId: { videoId: 'plPriv' } } });
 const SMALLITEMS = PLITEMS.slice(0, 6);
@@ -85,7 +85,7 @@ const yt = http.createServer((req, res) => {
     return send(200, 'application/json', JSON.stringify({ items: [] }));
   }
   if (u.pathname === '/youtube/v3/playlistItems') { log.plItems++; const id = u.searchParams.get('playlistId'); return send(200, 'application/json', JSON.stringify({ items: id === 'UU' + CHAN.slice(2) ? CITEMS : id === 'PLzed' ? ZITEMS : id === 'PLsmall' ? SMALLITEMS : PLITEMS })); }
-  if (u.pathname === '/youtube/v3/videos') { log.videoCalls++; return send(200, 'application/json', JSON.stringify({ items: u.searchParams.get('id').split(',').map((i) => VIDEOS[i]).filter(Boolean) })); }
+  if (u.pathname === '/youtube/v3/videos') { if (/status/.test(u.searchParams.get('part') || '')) log.videoCalls++; else log.lengthCalls = (log.lengthCalls || 0) + 1; /* a song lookup checking its results' lengths */ return send(200, 'application/json', JSON.stringify({ items: u.searchParams.get('id').split(',').map((i) => VIDEOS[i]).filter(Boolean) })); }
   if (u.pathname === '/youtube/v3/search') {
     if (u.searchParams.get('key') !== GOOD) { log.badKey++; return send(400, 'application/json', JSON.stringify({ error: { code: 400, errors: [{ reason: 'keyInvalid' }] } })); }
     if (u.searchParams.get('type') === 'video' && rateLimitVideoSearches > 0) {
@@ -365,7 +365,7 @@ const yt = http.createServer((req, res) => {
     assert.ok(dj2 && dj2.guestId);
     await until(() => log.handles.includes('@djcrocsnsocks'), 14000, 'handle lookup'); ok('an @handle is looked up as that exact channel');
     const handleRec = await until(() => cacheRecord(host, 'pool:handle:djcrocsnsocks'), 8000, 'handle pool cached');
-    assert.strictEqual(handleRec.value.length, 3); assert.ok(handleRec.value.every((t) => t.artist === '@djcrocsnsocks')); assert.ok(handleRec.value.some((t) => t.title === 'Night Drive (Remix)')); ok('its uploads become songs credited to the handle as typed, including a 12-minute remix that other lookups would skip');
+    assert.strictEqual(handleRec.value.length, 3); assert.ok(handleRec.value.every((t) => t.artist === '@djcrocsnsocks')); assert.ok(handleRec.value.some((t) => t.title === 'Night Drive (Remix)')); assert.ok(!handleRec.value.some((t) => t.title === 'Warehouse Session')); ok('its uploads become songs credited to the handle as typed, including a remix that other lookups would skip, but not a 41-minute set');
     const gOf = (t) => (t.genres || []).join(',');
     const hop = handleRec.value.find((t) => t.title === 'Sock Hop Anthem'), slide = handleRec.value.find((t) => t.title === 'Slide Into Friday'), drive = handleRec.value.find((t) => t.title === 'Night Drive (Remix)');
     assert.deepStrictEqual(hop.genres, ['drum and bass', 'electronic'], gOf(hop)); ok('a song tagged #jungle #junglemusic #synth #electronicmusic (plus single stray #dub #idm #club) is drum and bass and electronic');

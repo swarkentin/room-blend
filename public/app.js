@@ -1205,7 +1205,24 @@
         }
         if (track.artwork && S.st && S.st.now && S.st.now.track.id === track.id) { S.st.now.track.artwork = track.artwork; render(S.st); }
         if (S.status) { S.status = ''; renderSource(); }
+        skipIfTooLong(P, track);
       }
+    }
+    // Any source can hand us a track far too long for a jukebox (a 22-minute album cut, a 40-minute set). The length is only
+    // known once it plays, so look for a few seconds and move on if it is over the limit.
+    function skipIfTooLong(P, track) {
+      var M = window.Match, tries = 0;
+      if (!M || !P.progress) return;
+      (function look() {
+        if (S.playing !== track.id) return;
+        var media = null; try { media = P.progress(); } catch (e) { /* ignore */ }
+        var len = media && Number.isFinite(media.duration) ? media.duration : 0;
+        if (M.tooLong(len)) {
+          try { P.pause(); } catch (e) { /* ignore */ }
+          S.status = '"' + track.title + '" runs ' + Math.round(len / 60) + ' minutes, too long for the jukebox, so it was skipped.';
+          renderSource(); post('player', { event: 'unplayable', reason: 'too-long', trackId: track.id });
+        } else if (!(len > 0) && ++tries < 10) setTimeout(look, 1000);
+      })();
     }
 
     // Genres the guests picked (broad picks spread out), so a search can prefer songs two of them can share.
