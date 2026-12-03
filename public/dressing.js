@@ -18,7 +18,10 @@
   function seen() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') || []; } catch (e) { return []; } }
   function markSeen(ids) { try { var s = seen(); ids.forEach(function (x) { if (s.indexOf(x) < 0) s.push(x); }); localStorage.setItem(SEEN_KEY, JSON.stringify(s)); } catch (e) { /* private mode */ } }
 
-  /** opts: { color(me) -> shirt colour, save(look) -> Promise, onNew(count), account: { code, gid, gkey } (when accounts are on) } */
+  /**
+   * opts: { color(me) -> shirt colour, save(look) -> Promise, onNew(count),
+   *         account() -> { code, gid, gkey } (when accounts are on; a function, because a guest who rejoins gets new credentials) }
+   */
   function create(root, opts) {
     var me = null, look = null, progress = { minutes: 0, wins: 0, played: 0 }, slot = 'hair', savedAt = 0, msg = '';
     var preview = el('div', { class: 'av-sprite dr-sprite', role: 'img', 'aria-label': 'Your character' });
@@ -26,7 +29,8 @@
     var tabs = el('div', { class: 'dr-tabs', role: 'tablist', 'aria-label': 'Parts' });
     var grid = el('div', { class: 'dr-grid', role: 'tabpanel' });
     var status = el('p', { class: 'hint dr-status', role: 'status' });
-    var surprise = el('button', { class: 'btn small', type: 'button', text: 'Surprise me', onclick: function () {
+    var surprise = el('button', { class: 'btn small', type: 'button', disabled: 'disabled', text: 'Surprise me', onclick: function () {
+      if (!look) return;
       var r = function (l) { return l[Math.floor(Math.random() * l.length)]; }, next = {};
       WR.SLOTS.forEach(function (s) { var open = WR.ITEMS[s[0]].filter(function (it) { return WR.isUnlocked(s[0], it.id, progress); }); next[s[0]] = r(open).id; });
       if (Math.random() < 0.6) next.held = 'none';
@@ -34,13 +38,18 @@
       choose(next);
     } });
     // Signed-in guests keep their unlocks everywhere; account.js draws into this mount when the server has accounts on.
-    var acct = opts.account && window.CONFIG && window.CONFIG.auth ? el('div', { class: 'dr-acct', id: 'wardrobe-mount', 'data-code': opts.account.code, 'data-gid': opts.account.gid, 'data-gkey': opts.account.gkey, 'data-linked': 'false' }) : null;
+    // The mount goes in only once the room has sent this guest's state, so it never links with credentials the room has
+    // forgotten (a guest saved in this browser who left long ago, or a room that restarted), and it follows the guest's
+    // credentials when the page rejoins them under a new id.
+    var account = typeof opts.account === 'function' ? opts.account : opts.account ? function () { return opts.account; } : null;
+    var acct = account && window.CONFIG && window.CONFIG.auth ? el('div', { class: 'dr-acct', id: 'wardrobe-mount', 'data-linked': 'false' }) : null;
+    status.textContent = 'Connecting to the room…';
     root.replaceChildren.apply(root, [
       el('div', { class: 'dr-head' }, [el('div', { class: 'dr-preview' }, [preview]), el('div', { class: 'dr-intro' }, [
         el('p', { class: 'dr-lead', text: 'This is you on the TV. Stay a while to unlock more.' }), stats, el('div', { class: 'row' }, [surprise]),
       ])]),
-      acct, tabs, grid, status,
-    ].filter(Boolean));
+      tabs, grid, status,
+    ]);
 
     function shirt() { return opts.color ? opts.color(me) : '#5b8cff'; }
     function newIds() {
@@ -95,9 +104,14 @@
       if (!m) return;
       var first = !me;
       me = m; progress = m.progress || progress;
-      if (acct && acct.getAttribute('data-linked') !== String(!!m.account)) {
-        acct.setAttribute('data-linked', String(!!m.account));
-        if (window.RoomBlendAccount && window.RoomBlendAccount.redraw) window.RoomBlendAccount.redraw();
+      surprise.disabled = false;
+      if (acct) {
+        var a = account() || {}, changed = false;
+        [['data-code', a.code], ['data-gid', a.gid], ['data-gkey', a.gkey], ['data-linked', String(!!m.account)]].forEach(function (kv) {
+          if (acct.getAttribute(kv[0]) !== String(kv[1])) { acct.setAttribute(kv[0], String(kv[1])); changed = true; }
+        });
+        if (!acct.isConnected) root.insertBefore(acct, tabs);   // account.js finds it when it goes in, and draws it
+        else if (changed && window.RoomBlendAccount && window.RoomBlendAccount.redraw) window.RoomBlendAccount.redraw();
       }
       if (first || Date.now() - savedAt > 2500) look = m.look;   // keep the guest's quick taps while a save is on its way
       paint();

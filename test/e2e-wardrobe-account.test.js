@@ -85,6 +85,27 @@ const dlg = '[role=dialog][aria-modal=true]';
     await until(async () => /Sign in to keep them/.test(await B.p.textContent('#wardrobe-mount')), 8000, 'signed out');
     await until(async () => { const m = await mins(); return m >= 0 && m < withAccount; }, 8000, 'progress back to this room only');
     ok('after signing out, the room counts only its own time again (' + withAccount + ' min with the account, ' + await mins() + ' without)');
+
+    // ---- a browser that saved a guest the room has since forgotten (left long ago, or a kept room opened days later) ----
+    // The page rejoins under a new id; the dressing room's account part must use that id, not the forgotten one.
+    const r3 = await room();
+    const C = await page(390, 844);
+    await C.p.goto(APP + '/r/' + r3);
+    assert.ok(await C.p.evaluate(() => fetch('/api/auth/sign-in/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'ana@example.test', password: 'pw-123456' }) }).then((r) => r.ok)));
+    const old = await C.p.evaluate((c) => fetch('/api/rooms/' + c + '/guests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ana', genres: ['rock'] }) }).then((r) => r.json()), r3);
+    await C.p.evaluate(([c, g]) => fetch('/api/rooms/' + c + '/guests/' + g.guestId, { method: 'DELETE', headers: { 'x-guest-id': g.guestId, 'x-guest-key': g.guestKey } }), [r3, old]);
+    await openAs(C.ctx, r3, old);
+    const refused = [];
+    C.p.on('response', (r) => { if (/\/account$/.test(r.url()) && r.status() >= 400) refused.push(r.status() + ' ' + r.url()); });
+    await C.p.goto(APP + '/r/' + r3);
+    await C.p.click('#gv-dress summary');
+    await until(async () => /saved to your account/.test((await C.p.textContent('#wardrobe-mount').catch(() => '')) || ''), 10000, 'linked after rejoining');
+    const now = await C.p.evaluate((c) => JSON.parse(localStorage.getItem('rb-guest-' + c)).id, r3);
+    assert.notStrictEqual(now, old.guestId);
+    assert.strictEqual(await C.p.getAttribute('#wardrobe-mount', 'data-gid'), now);
+    assert.deepStrictEqual(refused, []);
+    assert.strictEqual(await C.p.locator('.dr-item').count() > 0, true);
+    ok('a guest the room had forgotten rejoins, and their unlocks link to the new guest without "unknown guest" errors');
     assert.deepStrictEqual(errors, []); ok('no page errors');
   } catch (e) { console.error('FAILED: ' + (e && e.stack || e)); process.exitCode = 1; }
   finally { await browser.close(); srv.kill(); }
