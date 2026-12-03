@@ -40,6 +40,16 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     await until(async () => /^url\("data:image\/png/.test(await av.locator('.av-sprite').evaluate((e) => e.style.backgroundImage)), 8000, 'sprite sheet');
     ok('the TV draws the guest as a pixel sprite sheet');
 
+    // The Dance tab: each move is shown danced by the guest's own character; earned ones are locked until they are earned.
+    await ph.click('.dr-tab:has-text("Dance")');
+    assert.ok(await ph.locator('.dr-item:has-text("Robot") .dr-move[data-dance="robot"] .av-sprite').count() === 1);
+    assert.strictEqual(await ph.locator('.dr-item:has-text("Headbang")').getAttribute('aria-disabled'), 'true');
+    assert.match(await ph.locator('.dr-item:has-text("Headbang")').innerText(), /Win a duel/);
+    await ph.click('.dr-item:has-text("Twist")');
+    await until(async () => (await ph.locator('.dr-item:has-text("Twist")').getAttribute('aria-pressed')) === 'true' && await ph.locator('.dr-preview').getAttribute('data-dance') === 'twist', 5000, 'twist chosen');
+    await until(async () => await av.getAttribute('data-dance') === 'twist', 8000, 'twist on TV');
+    ok('the Dance tab previews each move; a chosen move is what the character dances on the TV, and a headbang waits for a duel win');
+
     // At the start: everyday parts open, earned ones locked and saying how to earn them.
     await ph.click('.dr-tab:has-text("Hat")');
     const crown = ph.locator('.dr-item:has-text("Crown")');

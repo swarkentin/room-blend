@@ -317,15 +317,16 @@ body.tv-cast-mode #yt-dock .hint { display: none; }
   @keyframes tv-guava-fall { from { transform: translate3d(0, -12vh, 0) rotate(var(--guava-turn)); } to { transform: translate3d(7vw, 115vh, 0) rotate(calc(var(--guava-turn) + 300deg)); } }
 }
 .tv-cast-avatars { --av-w: clamp(66px, 4.6vw, 110px); position: fixed; z-index: 2; left: 4vw; right: 4vw; bottom: 2.4vh; height: calc(var(--av-w) * 32 / 22); pointer-events: none; }
-/* Pixel-art guests (public/wardrobe.js draws them). Each is a sprite sheet: 8 poses across, 5 faces down.
-   --col picks the pose (0 idle, 1 breathe, 2-3 walk, 4-5 cheer, 6 punch, 7 guard); --row picks the face from the guest's mood. */
+/* Pixel-art guests (public/wardrobe.js draws them). Each is a sprite sheet: 12 poses across, 5 faces down.
+   --col picks the pose (0 idle, 1 breathe, 2-3 walk, 4-5 cheer, 6 punch, 7 guard, 8 point right, 9 point left, 10 arms wide,
+   11 dip with hands on hips); --row picks the face from the guest's mood. */
 @property --col { syntax: '<integer>'; inherits: false; initial-value: 0; }
 .av { position: absolute; left: 0; bottom: 0; width: var(--av-w); aspect-ratio: 22 / 32; pointer-events: auto; outline: none; will-change: transform; }
 .av::before { content: ''; position: absolute; left: 18%; right: 18%; bottom: -2%; height: 5%; border-radius: 50%; background: rgba(0,0,0,.4); }
 .av:hover, .av:focus-visible { z-index: 5; }
 .av-flip { position: relative; width: 100%; height: 100%; }
 .av.face-left .av-flip { transform: scaleX(-1); }
-.av-sprite { --col: 0; --row: 0; display: block; width: 100%; height: 100%; background-repeat: no-repeat; background-size: 800% 500%; background-position: calc(var(--col) * 100% / 7) calc(var(--row) * 25%); image-rendering: pixelated; transform-origin: 50% 100%; transition: transform .2s ease, filter .2s ease; }
+.av-sprite { --col: 0; --row: 0; display: block; width: 100%; height: 100%; background-repeat: no-repeat; background-size: 1200% 500%; background-position: calc(var(--col) * 100% / 11) calc(var(--row) * 25%); image-rendering: pixelated; transform-origin: 50% 100%; transition: transform .2s ease, filter .2s ease; }
 .av-sprite svg { display: block; width: 100%; height: 100%; }
 .av:hover .av-sprite, .av:focus-visible .av-sprite { transform: scale(1.1); filter: drop-shadow(0 0 8px var(--av)); }
 .av[data-mood="thrilled"] .av-sprite { --row: 1; --col: 4; }
@@ -333,7 +334,7 @@ body.tv-cast-mode #yt-dock .hint { display: none; }
 .av[data-mood="grumpy"] .av-sprite { --row: 3; }
 .av[data-mood="resting"] .av-sprite { --row: 4; }
 .av.is-walking .av-sprite { --col: 2; }
-.av.is-dancing .av-sprite, .av.is-cheering .av-sprite, .av.is-win .av-sprite { --col: 4; }
+.av.is-dancing .av-sprite, .av.is-grooving .av-sprite, .av.is-cheering .av-sprite, .av.is-win .av-sprite { --col: 4; }
 .av.mv-strike .av-sprite { --col: 6; }
 .av.mv-guard .av-sprite { --col: 7; }
 /* "Unlocked": a guest earned a new outfit piece. */
@@ -379,8 +380,49 @@ body.tv-cast-mode #yt-dock .hint { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   .av-sprite { animation: px-idle 1.8s infinite var(--d); }
   .av[data-mood="meh"] .av-sprite, .av[data-mood="grumpy"] .av-sprite, .av[data-mood="resting"] .av-sprite { animation-duration: 3s; }
-  .av[data-mood="thrilled"]:not(.is-walking) .av-sprite { animation: px-cheer .6s infinite var(--d); }
-  .av.is-dancing:not(.is-walking) .av-sprite, .av.is-cheering:not(.is-walking) .av-sprite { animation: px-cheer .4s infinite var(--d); }
+  .av.is-cheering:not(.is-walking) .av-sprite { animation: px-cheer .4s infinite var(--d); }
+  /* Dancing: a guest who loves the night, or whose request is playing. Each move is two animations of the same length:
+     -pose steps through sprite poses (--col, held, never in between), -move sways the body (translate / rotate / scale,
+     which add to the hover's transform). avatars.js sets data-dance (the move) and --tempo (slower for chill songs). */
+  .av.is-grooving:not(.is-walking):not(.is-fighting):not(.is-cheering) .av-sprite, .dr-move .av-sprite {
+    animation-name: var(--dn); animation-duration: calc(var(--dn-t) * var(--tempo, 1)); animation-iteration-count: infinite;
+    animation-delay: var(--d, 0s); animation-timing-function: ease-in-out;
+  }
+  [data-dance] { --dn: dn-bounce-pose, dn-bounce-move; --dn-t: .5s; }
+  [data-dance="sway"] { --dn: dn-sway-pose, dn-sway-move; --dn-t: 1.6s; }
+  [data-dance="twist"] { --dn: dn-twist-pose, dn-twist-move; --dn-t: .7s; }
+  [data-dance="disco"] { --dn: dn-disco-pose, dn-disco-move; --dn-t: 1s; }
+  [data-dance="wave"] { --dn: dn-wave-pose, dn-wave-move; --dn-t: 1.2s; }
+  [data-dance="robot"] { --dn: dn-robot-pose, dn-robot-move; --dn-t: 1.2s; }
+  [data-dance="moonwalk"] { --dn: dn-moon-pose, dn-moon-move; --dn-t: 2.6s; }
+  [data-dance="spin"] { --dn: dn-spin-pose, dn-spin-move; --dn-t: 2s; }
+  [data-dance="starjump"] { --dn: dn-star-pose, dn-star-move; --dn-t: .9s; }
+  [data-dance="headbang"] { --dn: dn-bang-pose, dn-bang-move; --dn-t: .55s; }
+  [data-dance="airguitar"] { --dn: dn-air-pose, dn-air-move; --dn-t: .6s; }
+  [data-dance="mix"] { --dn: dn-mix-pose, dn-bounce-move; --dn-t: 2.4s; }
+  @keyframes dn-bounce-pose { 0%, 49.9% { --col: 4; } 50%, 100% { --col: 5; } }
+  @keyframes dn-bounce-move { 0%, 49.9% { translate: 0 calc(var(--av-w, 66px) / -22); } 50%, 100% { translate: 0 0; } }
+  @keyframes dn-sway-pose { 0%, 24.9%, 75%, 100% { --col: 0; } 25%, 74.9% { --col: 1; } }
+  @keyframes dn-sway-move { 0%, 100% { translate: -4% 0; rotate: -5deg; } 50% { translate: 4% 0; rotate: 5deg; } }
+  @keyframes dn-twist-pose { 0%, 100% { --col: 11; } }
+  @keyframes dn-twist-move { 0%, 100% { rotate: -8deg; scale: 1 1; translate: -3% calc(var(--av-w, 66px) / 22); } 50% { rotate: 8deg; scale: .9 1; translate: 3% 0; } }
+  @keyframes dn-disco-pose { 0%, 49.9% { --col: 8; } 50%, 100% { --col: 9; } }
+  @keyframes dn-disco-move { 0%, 49.9% { translate: 3% 0; rotate: 4deg; } 50%, 100% { translate: -3% 0; rotate: -4deg; } }
+  @keyframes dn-wave-pose { 0%, 100% { --col: 10; } }
+  @keyframes dn-wave-move { 0%, 100% { rotate: -8deg; translate: 0 0; } 50% { rotate: 8deg; translate: 0 calc(var(--av-w, 66px) / -22); } }
+  @keyframes dn-robot-pose { 0%, 24.9% { --col: 7; } 25%, 49.9% { --col: 10; } 50%, 74.9% { --col: 6; } 75%, 100% { --col: 0; } }
+  @keyframes dn-robot-move { 0%, 24.9% { rotate: 0deg; translate: 0 0; } 25%, 49.9% { rotate: -3deg; translate: 0 calc(var(--av-w, 66px) / -22); } 50%, 74.9% { rotate: 3deg; translate: 0 0; } 75%, 100% { rotate: 0deg; translate: 0 calc(var(--av-w, 66px) / 22); } }
+  @keyframes dn-moon-pose { 0%, 12.4%, 25%, 37.4%, 50%, 62.4%, 75%, 87.4% { --col: 2; } 12.5%, 24.9%, 37.5%, 49.9%, 62.5%, 74.9%, 87.5%, 100% { --col: 3; } }
+  @keyframes dn-moon-move { 0% { translate: 14% 0; scale: 1 1; } 49.9% { translate: -14% 0; scale: 1 1; } 50% { translate: -14% 0; scale: -1 1; } 100% { translate: 14% 0; scale: -1 1; } }
+  @keyframes dn-spin-pose { 0%, 49.9% { --col: 0; } 50%, 62.4%, 75%, 87.4% { --col: 4; } 62.5%, 74.9%, 87.5%, 100% { --col: 5; } }
+  @keyframes dn-spin-move { 0%, 50%, 75%, 100% { scale: 1 1; translate: 0 0; } 12.5%, 37.5% { scale: .06 1; } 25% { scale: -1 1; } 62.5%, 87.5% { translate: 0 calc(var(--av-w, 66px) * -3 / 22); } }
+  @keyframes dn-star-pose { 0%, 39.9%, 80%, 100% { --col: 11; } 40%, 79.9% { --col: 10; } }
+  @keyframes dn-star-move { 0%, 100% { translate: 0 0; scale: 1 .93; } 40% { translate: 0 0; scale: 1 1; } 60% { translate: 0 -20%; scale: 1 1; } 80% { translate: 0 0; scale: 1 .93; } }
+  @keyframes dn-bang-pose { 0%, 100% { --col: 7; } }
+  @keyframes dn-bang-move { 0%, 100% { rotate: -4deg; translate: 0 0; } 50% { rotate: 14deg; translate: 0 calc(var(--av-w, 66px) / 22); } }
+  @keyframes dn-air-pose { 0%, 100% { --col: 6; } }
+  @keyframes dn-air-move { 0%, 50%, 100% { rotate: -6deg; translate: 0 0; } 25%, 75% { rotate: -2deg; translate: 0 calc(var(--av-w, 66px) / -22); } }
+  @keyframes dn-mix-pose { 0%, 24.9% { --col: 4; } 25%, 49.9% { --col: 8; } 50%, 74.9% { --col: 10; } 75%, 100% { --col: 11; } }
   .av.is-walking .av-sprite { animation: px-walk .42s infinite; }
   .av-unlock { animation: av-unlock 6s ease-out forwards; }
   @keyframes px-idle { 0%, 49.9% { --col: 0; } 50%, 100% { --col: 1; } }
@@ -1165,6 +1207,7 @@ body.has-duel-pill { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px
 .dr-head { display: flex; gap: 16px; align-items: center; }
 .dr-preview { flex: none; display: grid; place-items: end center; width: 104px; height: 136px; padding-bottom: 6px; border-radius: 14px; background: radial-gradient(circle at 50% 35%, #2a3550, #121826); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
 .dr-preview .dr-sprite { width: 88px; height: 128px; }
+.dr-preview.dr-move { --av-w: 88px; }
 .dr-intro { display: grid; gap: 6px; min-width: 0; }
 .dr-lead { margin: 0; font-weight: 600; }
 .dr-stats p { margin: 0; color: var(--muted); font-size: 13px; }
@@ -1180,6 +1223,8 @@ body.has-duel-pill { padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px
 .dr-item.is-locked .dr-pic { filter: grayscale(1) brightness(.7); }
 .dr-pic { display: block; width: 44px; height: 64px; }
 .dr-pic svg { display: block; width: 100%; height: 100%; }
+.dr-pic.dr-move { --av-w: 44px; overflow: visible; }
+.dr-pic.dr-move .av-sprite { transition: none; }
 .dr-swatch { display: block; width: 44px; height: 44px; margin: 10px 0; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0,0,0,.25); }
 .dr-lock { color: var(--muted); font: 10px/1.2 var(--font-mono); }
 .dr-lock::before { content: '🔒 '; }

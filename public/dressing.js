@@ -76,11 +76,17 @@
         var b = el('button', { type: 'button', role: 'tab', class: 'dr-tab' + (hasNew ? ' has-new' : ''), 'aria-selected': s[0] === slot ? 'true' : 'false', text: s[1], onclick: function () { slot = s[0]; paint(); } });
         return b;
       }));
-      var showNew = fresh.slice();
+      var showNew = fresh.slice(), sheetBg = '';
+      if (slot === 'dance') { try { sheetBg = 'background-image:url(' + WR.sheet(look, shirt()) + ')'; } catch (e) { sheetBg = ''; } }
+      // On the Dance tab the big preview dances the chosen move too.
+      var stagePrev = preview.parentNode;
+      stagePrev.classList.toggle('dr-move', slot === 'dance');
+      if (slot === 'dance') stagePrev.setAttribute('data-dance', look.dance || 'mix'); else stagePrev.removeAttribute('data-dance');
       grid.replaceChildren.apply(grid, WR.ITEMS[slot].map(function (it) {
         var open = WR.isUnlocked(slot, it.id, progress), on = look[slot] === it.id, isNew = showNew.indexOf(slot + ':' + it.id) >= 0;
         var pic;
         if (it.color && (slot === 'skin' || slot === 'hairColor')) pic = el('span', { class: 'dr-swatch', style: 'background:' + it.color });
+        else if (slot === 'dance') pic = el('span', { class: 'dr-pic dr-move', 'data-dance': it.id }, [el('span', { class: 'av-sprite', style: sheetBg })]);   // the move itself, danced by their character
         else { var t = {}; Object.keys(look).forEach(function (k) { t[k] = look[k]; }); t[slot] = it.id; pic = el('span', { class: 'dr-pic' }); pic.innerHTML = WR.svgFor(t, shirt(), 0, 0); }   // drawn from the catalogue only, no user text
         var blocked = open && slot === 'hat' && it.id !== 'none' && (look.hair === 'hijab' || look.hair === 'wrap');
         var b = el('button', { type: 'button', class: 'dr-item' + (open ? '' : ' is-locked') + (blocked ? ' is-blocked' : '') + (isNew ? ' is-new' : ''), 'aria-pressed': on ? 'true' : 'false', 'aria-disabled': open ? null : 'true', title: open ? it.label : it.label + ': ' + WR.howToEarn(it) }, [

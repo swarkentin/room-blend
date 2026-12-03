@@ -23,7 +23,7 @@ const count = (p) => W.unlocked(p).length;
 assert.ok(count({}) >= 45); ok('plenty from the first minute (' + count({}) + ' parts)');
 assert.ok(count({ minutes: 10 }) > count({}) && count({ minutes: 30 }) > count({ minutes: 10 }) && count({ minutes: 60 }) > count({ minutes: 30 }) && count({ minutes: 120 }) > count({ minutes: 60 }));
 ok('more unlocks at 10, 30, 60 and 120 minutes');
-assert.deepStrictEqual(W.newlyUnlocked({ minutes: 9 }, { minutes: 10 }).map((x) => x.id).sort(), ['beanie', 'cap', 'pink', 'purple', 'scarf', 'shades', 'teal']); ok('the 10-minute set: beanie, cap, shades, scarf and dyed hair');
+assert.deepStrictEqual(W.newlyUnlocked({ minutes: 9 }, { minutes: 10 }).map((x) => x.id).sort(), ['beanie', 'cap', 'disco', 'pink', 'purple', 'scarf', 'shades', 'teal']); ok('the 10-minute set: beanie, cap, shades, scarf, dyed hair and the disco point');
 assert.ok(W.isUnlocked('extra', 'medal', { wins: 1 }) && !W.isUnlocked('extra', 'medal', { minutes: 999 })); ok('a duel medal is only for winning a duel, however long you stay');
 assert.ok(W.isUnlocked('held', 'mic', { played: 1 }) && W.isUnlocked('top', 'bandtee', { played: 1 }) && !W.isUnlocked('held', 'mic', {})); ok('a played request earns the microphone and the band tee');
 assert.deepStrictEqual(W.nextByTime({ minutes: 12 }).minutes, 30); assert.strictEqual(W.nextByTime({ minutes: 12 }).left, 18); assert.strictEqual(W.nextByTime({ minutes: 500 }), null); ok('the next time unlock and how long until it');
@@ -50,6 +50,21 @@ for (const [slot] of W.SLOTS) for (const it of W.ITEMS[slot]) {
 ok('every part draws cleanly in all ' + W.POSES + ' poses and ' + W.FACES + ' faces');
 const svg = W.svgFor(W.defaultLook('s'), 'var(--g1)');
 assert.ok(svg.startsWith('<svg') && /crispEdges/.test(svg) && !/NaN|undefined|<script/.test(svg)); ok('the SVG is crisp, complete and script-free, even with a CSS colour variable');
+// Dancing: a move per song from what the guest has unlocked, or the one they chose.
+const { grooveOf } = require('../lib/room');
+const song = (id, genres) => ({ id, groove: grooveOf(genres) });
+assert.strictEqual(W.vibeOf(grooveOf(['metal'])), 'rock'); assert.strictEqual(W.vibeOf(grooveOf(['house'])), 'club'); assert.strictEqual(W.vibeOf(grooveOf(['ambient'])), 'chill'); assert.strictEqual(W.vibeOf(null), 'groove');
+ok('songs sort into chill, groove, rock and club from their genres');
+assert.strictEqual(W.danceFor(W.defaultLook('n'), {}, 'n', song('t1', ['ambient'])).move, 'sway'); ok('a new guest sways to a chill song');
+const ever = { minutes: 999, wins: 9, played: 9 };
+assert.ok(['headbang', 'airguitar', 'bounce', 'twist', 'starjump'].includes(W.danceFor({ dance: 'mix' }, ever, 'n', song('t2', ['metal'])).move)); ok('mixing it up picks a move that suits a rock song');
+const moves = new Set(); for (let i = 0; i < 40; i++) moves.add(W.danceFor({ dance: 'mix' }, ever, 'g' + (i % 5), song('t' + i, ['pop'])).move);
+assert.ok(moves.size >= 4, [...moves].join()); ok('songs and guests get different moves (' + moves.size + ' seen across 40 songs)');
+assert.deepStrictEqual(W.danceFor({ dance: 'mix' }, ever, 'n', song('t9', ['pop'])), W.danceFor({ dance: 'mix' }, ever, 'n', song('t9', ['pop']))); ok('the same guest keeps the same move for the whole song');
+assert.strictEqual(W.danceFor({ dance: 'robot' }, ever, 'n', song('t3', ['folk'])).move, 'robot'); ok('a chosen move is danced to every song');
+assert.notStrictEqual(W.danceFor({ dance: 'robot' }, {}, 'n', song('t3', ['techno'])).move, 'robot'); assert.strictEqual(W.clean({ dance: 'headbang' }, { minutes: 999 }, 'n').dance, 'mix');
+ok('a move that is not earned yet is never danced, and the server refuses it (headbanging takes a duel win)');
+assert.ok(W.danceFor({ dance: 'mix' }, {}, 'n', song('t', ['ambient'])).tempo > W.danceFor({ dance: 'mix' }, {}, 'n', song('t', ['techno'])).tempo); ok('chill songs are danced slower than club songs');
 const a = W.draw(W.clean({ hat: 'crown' }, max, 'x'), '#5b8cff', 0, 0), b = W.draw(W.clean({ hat: 'none' }, max, 'x'), '#5b8cff', 0, 0);
 assert.notDeepStrictEqual(a, b); ok('changing a part changes the drawing');
 
