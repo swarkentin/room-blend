@@ -772,7 +772,7 @@
       avatarsVisible: function () { return avatarsOn; },
     }) : { update: function () {} };
     function castEntries(st) {
-      var fits = {}, fair = {}, asking = {};
+      var fits = {}, fair = {}, asking = {}, song = st.now ? { id: st.now.track.id, groove: st.now.groove || null } : null;
       (st.requests || []).forEach(function (r) { if (r.guestId) asking[r.guestId] = true; });
       if (st.now) st.now.fits.forEach(function (f) { fits[f.id] = f.fit; });
       st.fairness.forEach(function (f) { fair[f.id] = f; });
@@ -785,7 +785,7 @@
         if (g.picks) stats.push(['Named', g.artistCount + (g.artistCount === 1 ? ' artist, ' : ' artists, ') + g.songCount + (g.songCount === 1 ? ' song' : ' songs')]);
         return {
           id: g.id, name: g.name, color: COLORS[g.color % COLORS.length], requesting: !!asking[g.id], look: g.look || null, progress: g.progress || null,
-          dancing: !!(st.now && st.now.mode === 'request' && st.now.owner === g.id),
+          dancing: !!(st.now && st.now.mode === 'request' && st.now.owner === g.id), song: song,
           genres: (g.genres.length ? g.genres : g.inferred || []).map(gl), stats: stats,
           mood: { fit: now == null ? null : now, avg: f.avg, songs: f.songs, trail: f.trail || [], resting: resting, restLabel: g.hostSit ? 'Sat out by the host' : g.away ? 'Stepped away' : 'Sitting this one out' },
         };

@@ -24,7 +24,7 @@
   var SKINS = ['#f7dcc8', '#efc6a4', '#e3b088', '#d49c72', '#c0865a', '#a66f45', '#8b5a35', '#704426', '#57331c', '#3f2414'];
   var SLOTS = [
     ['skin', 'Skin'], ['hair', 'Hair'], ['hairColor', 'Hair colour'], ['top', 'Top'], ['bottoms', 'Bottoms'], ['shoes', 'Shoes'],
-    ['hat', 'Hat'], ['eyes', 'Eyes'], ['extra', 'Extra'], ['held', 'In hand'],
+    ['hat', 'Hat'], ['eyes', 'Eyes'], ['extra', 'Extra'], ['held', 'In hand'], ['dance', 'Dance'],
   ];
   var ITEMS = {
     skin: SKINS.map(function (c, i) { return { id: 'skin' + i, label: 'Tone ' + (i + 1), color: c, unlock: 0 }; }),
@@ -65,6 +65,16 @@
     held: [
       ['none', 'Nothing'], ['mic', 'Microphone', 'p1'], ['glowsticks', 'Glow sticks', 'm30'], ['guitar', 'Guitar', 'm60'], ['keytar', 'Keytar', 'm120'],
     ].map(function (x) { return { id: x[0], label: x[1], unlock: x[2] || 0 }; }),
+    // How the character dances on the TV when they love the music, or their request is playing. "Mix it up" picks a move
+    // that suits each song from every move they have unlocked; any other choice is their move for every song.
+    // vibes: the kinds of song the move suits (see vibeOf): chill, groove, rock, club.
+    dance: [
+      ['mix', 'Mix it up', 0, []],
+      ['bounce', 'Bounce', 0, ['groove', 'club', 'rock']], ['sway', 'Sway', 0, ['chill', 'groove']], ['twist', 'Twist', 0, ['groove', 'rock']],
+      ['disco', 'Disco point', 'm10', ['club', 'groove']], ['wave', 'Wave', 'm30', ['chill', 'club']], ['robot', 'Robot', 'm30', ['club']],
+      ['moonwalk', 'Moonwalk', 'm60', ['groove', 'club']], ['spin', 'Spin', 'm60', ['groove', 'club', 'chill']],
+      ['starjump', 'Star jump', 'm120', ['club', 'rock']], ['headbang', 'Headbang', 'w1', ['rock']], ['airguitar', 'Air guitar', 'p1', ['rock']],
+    ].map(function (x) { return { id: x[0], label: x[1], unlock: x[2] || 0, vibes: x[3] }; }),
   };
   var BY_ID = {};
   SLOTS.forEach(function (s) { BY_ID[s[0]] = {}; ITEMS[s[0]].forEach(function (it) { BY_ID[s[0]][it.id] = it; }); });
@@ -112,7 +122,7 @@
   /** A starting look for a guest who has not chosen one: random everyday pieces, fixed by their id. */
   function defaultLook(id) {
     var r = rng(hash('look:' + id)), free = function (slot) { var l = ITEMS[slot].filter(function (it) { return !it.unlock; }); return l[Math.floor(r() * l.length)].id; };
-    var look = { skin: 'skin' + Math.floor(r() * SKINS.length), hair: free('hair'), hairColor: free('hairColor'), top: free('top'), bottoms: free('bottoms'), shoes: free('shoes'), hat: 'none', eyes: r() < 0.22 ? (r() < 0.5 ? 'round' : 'square') : 'none', extra: 'none', held: 'none' };
+    var look = { skin: 'skin' + Math.floor(r() * SKINS.length), hair: free('hair'), hairColor: free('hairColor'), top: free('top'), bottoms: free('bottoms'), shoes: free('shoes'), hat: 'none', eyes: r() < 0.22 ? (r() < 0.5 ? 'round' : 'square') : 'none', extra: 'none', held: 'none', dance: 'mix' };
     if (look.hairColor === 'grey' || look.hairColor === 'white') { if (r() < 0.6) look.hairColor = 'darkbrown'; }   // fewer grey heads in a random room
     return look;
   }
@@ -131,10 +141,11 @@
   }
 
   // ----- pixel art -----
-  // A sprite is a 22 x 32 grid. The sheet has 8 poses across (idle, idle-b, walk-a, walk-b, cheer-a, cheer-b, punch, guard)
-  // and 5 faces down (smile, grin, flat, frown, asleep). Every sprite gets a one-pixel dark outline, drawn automatically.
-  var W = 22, H = 32, POSES = 8, FACES = 5;
-  var POSE = { idle: 0, idleB: 1, walkA: 2, walkB: 3, cheerA: 4, cheerB: 5, punch: 6, guard: 7 };
+  // A sprite is a 22 x 32 grid. The sheet has 12 poses across (idle, idle-b, walk-a, walk-b, cheer-a, cheer-b, punch, guard,
+  // and four dance poses: point right, point left, arms wide, a dip with hands on hips) and 5 faces down (smile, grin, flat,
+  // frown, asleep). Every sprite gets a one-pixel dark outline, drawn automatically.
+  var W = 22, H = 32, POSES = 12, FACES = 5;
+  var POSE = { idle: 0, idleB: 1, walkA: 2, walkB: 3, cheerA: 4, cheerB: 5, punch: 6, guard: 7, point: 8, pointL: 9, wide: 10, dip: 11 };
   var FACE = { smile: 0, grin: 1, flat: 2, frown: 3, sleep: 4 };
   var INK = '#14100e', OUTLINE = '#0b0d12', WHITE = '#ffffff';
 
@@ -169,7 +180,7 @@
     function px(x, y, col) { if (col && x >= 0 && x < W && y >= 0 && y < H) g[y][x] = col; }
     function rect(x, y, w, h, col) { for (var yy = y; yy < y + h; yy++) for (var xx = x; xx < x + w; xx++) px(xx, yy, col); }
 
-    var up = pose === POSE.idleB ? 1 : pose === POSE.cheerA ? -1 : 0;   // the upper body bobs
+    var up = pose === POSE.idleB || pose === POSE.dip ? 1 : pose === POSE.cheerA || pose === POSE.point || pose === POSE.pointL ? -1 : 0;   // the upper body bobs
     var liftL = pose === POSE.walkA ? 1 : 0, liftR = pose === POSE.walkB || pose === POSE.cheerB ? 1 : 0;
     var armsUp = pose === POSE.cheerA || pose === POSE.cheerB;
     var Y = function (y) { return y + up; };
@@ -229,12 +240,17 @@
       if (mode === 'down') { rect(sx, Y(16), 2, 6, sleeve); rect(sx, Y(22), 2, 2, c.skin); hands.push([sx, Y(22)]); }
       else if (mode === 'up') { rect(sx, Y(11), 2, 6, sleeve); rect(sx, Y(9), 2, 2, c.skin); hands.push([sx, Y(9)]); }
       else if (mode === 'out') { var ox = side === 'l' ? 1 : 17; rect(Math.min(sx, ox + 1), Y(16), 4, 2, sleeve); rect(side === 'l' ? 1 : 19, Y(15), 2, 3, c.skin); hands.push([side === 'l' ? 1 : 19, Y(15)]); }
+      else if (mode === 'hip') { var ex = side === 'l' ? 3 : 17; rect(ex, Y(17), 2, 3, sleeve); rect(side === 'l' ? 4 : 16, Y(20), 2, 2, c.skin); hands.push([side === 'l' ? 4 : 16, Y(20)]); }
       else if (mode === 'guard') { var gx = side === 'l' ? 7 : 13; rect(gx - (side === 'l' ? 2 : -1), Y(17), 3, 2, sleeve); rect(gx, Y(14), 2, 3, c.skin); hands.push([gx, Y(14)]); }
     }
     if (armsUp && pose === POSE.cheerA) { arm('l', 'up'); arm('r', 'up'); }
     else if (pose === POSE.cheerB) { arm('l', 'up'); arm('r', 'out'); }
     else if (pose === POSE.punch) { arm('l', 'guard'); arm('r', 'out'); }
     else if (pose === POSE.guard) { arm('l', 'guard'); arm('r', 'guard'); }
+    else if (pose === POSE.point) { arm('l', 'hip'); arm('r', 'up'); }
+    else if (pose === POSE.pointL) { arm('r', 'hip'); arm('l', 'up'); }
+    else if (pose === POSE.wide) { arm('l', 'out'); arm('r', 'out'); }
+    else if (pose === POSE.dip) { arm('l', 'hip'); arm('r', 'hip'); }
     else { arm('l', 'down'); arm('r', 'down'); }
     if (look.held === 'mic') { var hR = hands[hands.length - 1]; rect(hR[0] + 1, hR[1] - 3, 1, 3, '#2b2f3a'); rect(hR[0], hR[1] - 5, 2, 2, '#b8bcc8'); }
     if (look.held === 'glowsticks') hands.forEach(function (hd, k) { rect(hd[0] + (k ? 1 : 0), hd[1] - 4, 1, 4, k ? '#39ff8e' : '#ff4fd8'); });
@@ -324,9 +340,10 @@
 
   var sheetCache = {};
   /** The whole sprite sheet (8 poses x 5 faces) as a PNG data URL. Browser only. */
+  function drawn(look) { var o = {}; Object.keys(look || {}).forEach(function (k) { if (k !== 'dance') o[k] = look[k]; }); return o; }
   function sheet(look, shirt) {
     shirt = hexOf(shirt);
-    var key = JSON.stringify([look, shirt]);
+    var key = JSON.stringify([drawn(look), shirt]);   // the dance is CSS, so a new move does not redraw the sheet
     if (sheetCache[key]) return sheetCache[key];
     var cv = document.createElement('canvas'); cv.width = W * POSES; cv.height = H * FACES;
     var x2 = cv.getContext('2d');
@@ -340,11 +357,44 @@
     return url;
   }
 
+  // ----- dancing -----
+  /**
+   * What kind of song this is to dance to, from its sound profile { energy, dance, electronic } (each 0..9, from the genres'
+   * TRAITS on the server): 'chill' (slow, sway), 'rock' (loud guitars, headbang), 'club' (machines and a four-on-the-floor), or 'groove'.
+   */
+  function vibeOf(groove) {
+    if (!groove || typeof groove.energy !== 'number') return 'groove';
+    var e = groove.energy, d = +groove.dance || 0, x = +groove.electronic || 0;
+    if (e <= 4) return 'chill';
+    if (e >= 7 && x <= 3 && d <= 6) return 'rock';
+    if ((x >= 5 && d >= 6) || d >= 8) return 'club';
+    return 'groove';
+  }
+  var TEMPO = { chill: 1.4, groove: 1, rock: 0.85, club: 0.8 };
+  /**
+   * The move a guest does to this song: { move, vibe, tempo } (tempo scales the move's speed; under 1 is faster).
+   * A chosen move is danced to every song. "Mix it up" picks, from the moves this guest has unlocked, one that suits the song,
+   * fixed by the song and the guest, so neighbours do different things and each new song brings a new move.
+   * song: { id, groove } or null.
+   */
+  function danceFor(look, p, guestId, song) {
+    var vibe = vibeOf(song && song.groove), pr = prog(p), pick = look && look.dance, it = BY_ID.dance[pick];
+    var open = ITEMS.dance.filter(function (d) { return d.id !== 'mix' && isUnlocked(d, pr); });
+    var move;
+    if (it && it.id !== 'mix' && isUnlocked(it, pr)) move = it.id;
+    else {
+      var fits = open.filter(function (d) { return d.vibes.indexOf(vibe) >= 0; });
+      var from = fits.length ? fits : open;
+      move = from[hash((song && song.id || '') + ':' + guestId) % from.length].id;
+    }
+    return { move: move, vibe: vibe, tempo: TEMPO[vibe] };
+  }
+
   return {
     SLOTS: SLOTS, ITEMS: ITEMS, SKINS: SKINS, W: W, H: H, POSES: POSES, FACES: FACES, POSE: POSE, FACE: FACE,
     item: function (slot, id) { return BY_ID[slot] && BY_ID[slot][id] || null; },
     isUnlocked: function (slot, id, p) { var it = BY_ID[slot] && BY_ID[slot][id]; return !!it && isUnlocked(it, prog(p)); },
     howToEarn: howToEarn, unlocked: unlocked, newlyUnlocked: newlyUnlocked, nextByTime: nextByTime,
-    defaultLook: defaultLook, clean: clean, draw: draw, svgFor: svgFor, sheet: sheet,
+    defaultLook: defaultLook, clean: clean, draw: draw, svgFor: svgFor, sheet: sheet, danceFor: danceFor, vibeOf: vibeOf,
   };
 });

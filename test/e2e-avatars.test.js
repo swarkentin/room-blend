@@ -119,6 +119,11 @@ const intersects = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y <
     assert.match(await host.locator('.av.is-dancing').getAttribute('aria-label'), /^Ana:/);
     assert.strictEqual(await host.locator('#tv-cast-guavas .tv-cast-guava').count(), 0);
     ok('the requester dances, but an unplayed Ween request does not trigger guavas');
+    const dancer = host.locator('.av.is-dancing');
+    assert.ok(await dancer.evaluate((n) => n.classList.contains('is-grooving')));
+    assert.ok(['bounce', 'sway', 'twist'].includes(await dancer.getAttribute('data-dance')));
+    assert.ok(await dancer.locator('.av-sprite').evaluate((n) => /dn-[a-z]+-pose/.test(getComputedStyle(n).animationName)));
+    ok('the requester does one of their unlocked dance moves (' + await dancer.getAttribute('data-dance') + ')');
 
     // leaving removes the avatar
     await host.evaluate(([c, g]) => fetch('/api/rooms/' + c + '/guests/' + g.guestId, { method: 'DELETE', headers: { 'x-guest-id': g.guestId, 'x-guest-key': g.guestKey } }), [code, ana]);

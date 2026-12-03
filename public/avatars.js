@@ -456,7 +456,7 @@
         if (fresh.length) celebrate(rec, fresh);
       }
     }
-    var SHOW_FIRST = ['hat', 'held', 'top', 'extra', 'eyes', 'hair', 'shoes', 'bottoms', 'hairColor'];
+    var SHOW_FIRST = ['hat', 'held', 'dance', 'top', 'extra', 'eyes', 'hair', 'shoes', 'bottoms', 'hairColor'];
     function celebrate(rec, items) {
       items = items.slice().sort(function (p, q) { return SHOW_FIRST.indexOf(p.slot) - SHOW_FIRST.indexOf(q.slot); });   // lead with the showiest piece
       var b = document.createElement('div'); b.className = 'av-unlock'; b.setAttribute('aria-hidden', 'true');
@@ -466,7 +466,7 @@
       setTimeout(function () { b.remove(); }, 6000);
     }
 
-    /** entries: [{ id, name, color, look, progress: {minutes, wins, played}, requesting, genres: [label], stats: [[label, value]], mood: {fit, avg, songs, resting, restLabel} }] */
+    /** entries: [{ id, name, color, look, progress: {minutes, wins, played}, requesting, dancing, song: {id, groove} | null, genres: [label], stats: [[label, value]], mood: {fit, avg, songs, resting, restLabel} }] */
     function update(entries) {
       var seen = {};
       entries.forEach(function (e) {
@@ -479,6 +479,11 @@
         rec.dancing = !!e.dancing;
         rec.el.classList.toggle('is-dancing', rec.dancing);
         if (rec.dancing && rec.walking) stopWalking(rec);
+        // Loving the night, or their request is on: they dance. Which move depends on the song and on what they have unlocked.
+        var mv = WR.danceFor(e.look || outfitFor(e.id), e.progress, e.id, e.song);
+        if (rec.el.getAttribute('data-dance') !== mv.move) rec.el.setAttribute('data-dance', mv.move);
+        rec.el.style.setProperty('--tempo', (mv.tempo * (rec.dancing ? 0.85 : 1)).toFixed(2));   // their own request: a little faster
+        rec.el.classList.toggle('is-grooving', rec.dancing || m.key === 'thrilled');
         rec.el.style.setProperty('--av', e.color);
         dress(rec, e);
         rec.el.setAttribute('aria-label', e.name + ': ' + m.label);
