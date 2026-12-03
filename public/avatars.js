@@ -373,6 +373,17 @@
       rec.el.classList.add('fin-' + key);
       if (key !== 'bassdrop') addProp(rec, key);
     }
+    // Onlookers step out of the ring once per duel, so they never stand in front of the fighters or their finisher.
+    function clearRing(rec, f, spots) {
+      if (rec.ringCleared === f.id || !rec.placed) return;
+      rec.ringCleared = f.id;
+      var lo = Math.min(spots.a, spots.b) - avW * 1.3, hi = Math.max(spots.a, spots.b) + avW * 2.3;
+      if (rec.x + avW <= lo || rec.x >= hi) return;
+      var spans = cut(freeSpans(), lo, hi);
+      if (!spans.length) return;
+      var x = randomIn(spans, rec); if (x === null) x = rec.x < (lo + hi) / 2 ? spans[0][0] : spans[spans.length - 1][1];
+      if (reduced()) setX(rec, x, true); else walkTo(rec, x, true);
+    }
     function applyFight() {
       if (!visible()) return;
       var any = stage.querySelector('.av'); if (any) avW = any.offsetWidth || avW;
@@ -382,7 +393,7 @@
       recs.forEach(function (rec, id) {
         var side = f ? (id === f.a.id ? 'a' : id === f.b.id ? 'b' : null) : null;
         rec.el.classList.toggle('is-cheering', !!f && !side && ring);
-        if (!side) { if (rec.fighting) release(rec); return; }
+        if (!side) { if (rec.fighting) release(rec); if (ring) clearRing(rec, f, spots); return; }
         if (!rec.fighting) { rec.fighting = true; stopWalking(rec); rec.el.classList.add('is-fighting'); }
         if (rec.fightId !== f.id) { rec.fightId = f.id; rec.lastRound = 0; }   // a new duel: its rounds count from 1 again
         if (!ring && rec.inRing) { release(rec); rec.fighting = true; rec.el.classList.add('is-fighting'); }

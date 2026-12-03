@@ -486,4 +486,23 @@ const accepted = (room, a, b) => {
   ok('the TV, phones and name tags call out "Finish them!" and the finisher by name');
 }
 
+{ // the phone's pill: when it points guests to duels, and what it says
+  const UI = require('../public/fight.js');
+  const roster = [{ id: 'B', name: 'Bo', can: true }, { id: 'C', name: 'Cy', can: false }];
+  assert.strictEqual(UI.nudge(null), null); assert.strictEqual(UI.nudge({ enabled: false }), null);
+  assert.deepStrictEqual(UI.nudge({ enabled: true, ready: true, left: 2, roster }), { kind: 'invite', text: 'Duel for a better spot', sub: '1 guest you can challenge' });
+  assert.strictEqual(UI.nudge({ enabled: true, ready: true, left: 0, roster }), null, 'no challenges left: nothing to invite');
+  assert.strictEqual(UI.nudge({ enabled: true, ready: false, left: 2, roster }), null, 'no song waiting: no nagging');
+  assert.strictEqual(UI.nudge({ enabled: true, ready: true, left: 2, roster: [roster[1]] }), null, 'nobody to challenge: nothing to say');
+  const live = (o) => ({ enabled: true, ready: false, left: 1, roster: [], live: { id: 'f', a: { name: 'Ana' }, b: { name: 'Bo' }, round: 2, ...o } });
+  assert.deepStrictEqual(UI.nudge(live({ phase: 'challenge', you: 'b' })), { kind: 'urgent', text: 'Ana challenges you!', sub: 'Tap to answer' });
+  assert.strictEqual(UI.nudge(live({ phase: 'pick', you: 'a', picked: null })).text, 'Pick your move!');
+  assert.strictEqual(UI.nudge(live({ phase: 'pick', you: 'a', picked: 'guard' })).kind, 'live');
+  assert.strictEqual(UI.nudge(live({ phase: 'finish', you: 'a', finish: { by: 'a' } })).text, 'Finish them!');
+  assert.strictEqual(UI.nudge(live({ phase: 'finish', you: 'b', finish: { by: 'a' } })).kind, 'live');
+  assert.deepStrictEqual(UI.nudge(live({ phase: 'reveal', you: null })), { kind: 'watch', text: 'Ana vs Bo', sub: 'A duel is on the big screen' });
+  assert.strictEqual(UI.nudge(live({ phase: 'over', you: 'a' })), null);
+  ok('the phone\'s pill points to duels only when there is something to do or watch, and says what');
+}
+
 console.log(n + ' duel checks passed');

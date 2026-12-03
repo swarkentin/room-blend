@@ -119,6 +119,28 @@
     return { head: '', sub: '' };
   }
 
+  /**
+   * The floating pill on a guest's phone that points to the duel panel when it matters: someone challenged you, it is
+   * your turn, a duel is on the big screen, or you could challenge someone. null when there is nothing worth saying.
+   * fs is the guest's `fights` view. kind: "urgent" (act now), "live" (your duel), "watch" (someone else's), "invite".
+   */
+  function nudge(fs) {
+    if (!fs || fs.enabled === false) return null;
+    var l = fs.live;
+    if (l) {
+      if (l.phase === 'over') return null;
+      if (!l.you) return { kind: 'watch', text: l.a.name + ' vs ' + l.b.name, sub: 'A duel is on the big screen' };
+      var foe = l[l.you === 'a' ? 'b' : 'a'];
+      if (l.phase === 'challenge') return l.you === 'b' ? { kind: 'urgent', text: foe.name + ' challenges you!', sub: 'Tap to answer' } : { kind: 'live', text: 'Challenge sent', sub: 'Waiting for ' + foe.name };
+      if (l.phase === 'pick' && !l.picked) return { kind: 'urgent', text: 'Pick your move!', sub: 'Round ' + Math.max(1, l.round) };
+      if (l.phase === 'finish') return l.finish && l.finish.by === l.you ? { kind: 'urgent', text: 'Finish them!', sub: 'Punch in a combo' } : { kind: 'live', text: 'Brace yourself…', sub: foe.name + ' is going for a finisher' };
+      return { kind: 'live', text: 'Your duel is on', sub: 'vs ' + foe.name };
+    }
+    var n = (fs.roster || []).filter(function (p) { return p.can; }).length;
+    if (fs.ready && fs.left > 0 && n) return { kind: 'invite', text: 'Duel for a better spot', sub: n === 1 ? '1 guest you can challenge' : n + ' guests you can challenge' };
+    return null;
+  }
+
   // ======================= the big screen =======================
   /**
    * opts.avatars  the avatar stage (public/avatars.js), told about the duel so the fighters walk to the ring
@@ -245,9 +267,11 @@
     var fs = null, recvAt = 0, picking = '', answering = false, rosterSig = '', liveKey = '', seenDuel = '', msgT = null, timer = null;
 
     rootEl.className = 'panel duel-panel'; rootEl.hidden = true;
-    var title = el('h2', null, 'Duels'), quota = el('span', 'meta');
+    var title = el('h2', 'duel-title'), quota = el('span', 'meta');
+    var titleIc = el('span', 'duel-title-ic'); titleIc.innerHTML = ICONS.strike;   // constant markup
+    title.appendChild(titleIc); title.appendChild(document.createTextNode('Duel for your spot'));
     var headRow = el('div', 'sec-h'); headRow.appendChild(title); headRow.appendChild(quota);
-    var intro = el('p', 'hint', 'Challenge a guest who has a song waiting. Win, and your song moves up the line by 2 to 4 places. Lose, and you keep your song in the line.');
+    var intro = el('p', 'hint', 'Challenge a guest who has a song waiting to a quick game of Strike, Feint and Guard on the big screen. Win, and your song moves up 2 to 4 places, plus a finishing move if you are quick. Lose, and your song keeps its place.');
     var notReady = el('p', 'hint duel-notready');
 
     var roster = el('ul', 'duel-roster'), msg = el('p', 'hint duel-msg'); msg.setAttribute('role', 'status');
@@ -337,6 +361,37 @@
     if (typeof document !== 'undefined') document.addEventListener('keydown', onKey);
 
     live.appendChild(liveChip); live.appendChild(liveBar); live.appendChild(meHp.r); live.appendChild(foeHp.r); live.appendChild(chaos); live.appendChild(liveHead); live.appendChild(liveSub); live.appendChild(movesEl); live.appendChild(finEl);
+
+    // The pill: fixed at the bottom of the screen, pointing to this panel while it is out of view.
+    var pill = el('button', 'duel-pill'); pill.type = 'button'; pill.hidden = true;
+    var pillIc = el('span', 'duel-pill-ic'); pillIc.innerHTML = ICONS.strike;   // constant markup
+    var pillTxt = el('span', 'duel-pill-txt'), pillHead = el('strong'), pillSub = el('small');
+    pillTxt.appendChild(pillHead); pillTxt.appendChild(pillSub); pill.appendChild(pillIc); pill.appendChild(pillTxt);
+    var pillX = el('span', 'duel-pill-x', '×'); pillX.setAttribute('role', 'button'); pillX.setAttribute('aria-label', 'Hide this'); pill.appendChild(pillX);
+    var panelSeen = false, pillDismissed = '', pillNow = null, io = null;
+    if (typeof document !== 'undefined' && document.body) document.body.appendChild(pill);
+    if (typeof IntersectionObserver === 'function') {
+      io = new IntersectionObserver(function (es) { panelSeen = es.some(function (e) { return e.isIntersecting; }); paintPill(); }, { threshold: 0, rootMargin: '0px 0px -25% 0px' });   // hidden once the panel is in the top three quarters of the screen
+      io.observe(rootEl);
+    }
+    function inviteSig() { return JSON.stringify((fs && fs.roster || []).filter(function (p) { return p.can; }).map(function (p) { return p.id; })); }
+    function paintPill() {
+      var n = pillNow;
+      // An invite can be waved away until someone new can be challenged; anything you must act on cannot.
+      var show = !!n && !panelSeen && !rootEl.hidden && !(n.kind === 'invite' && pillDismissed === inviteSig());
+      pill.hidden = !show;
+      if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('has-duel-pill', show);   // room to scroll past it
+      if (!show) return;
+      pill.className = 'duel-pill is-' + n.kind;
+      pillHead.textContent = n.text; pillSub.textContent = n.sub || '';
+      pillX.hidden = n.kind !== 'invite';
+      pill.setAttribute('aria-label', n.text + (n.sub ? '. ' + n.sub : '') + '. Go to duels.');
+    }
+    pill.addEventListener('click', function (e) {
+      if (e.target === pillX) { pillDismissed = inviteSig(); paintPill(); return; }
+      var calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      rootEl.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+    });
 
     rootEl.appendChild(headRow); rootEl.appendChild(intro); rootEl.appendChild(notReady); rootEl.appendChild(incoming); rootEl.appendChild(live); rootEl.appendChild(roster); rootEl.appendChild(msg);
 
@@ -440,7 +495,8 @@
     /** Call with every update from the server: its `fights` part. */
     function update(f) {
       fs = f || null; recvAt = Date.now();
-      if (!fs || fs.enabled === false) { rootEl.hidden = true; return; }
+      pillNow = nudge(fs);
+      if (!fs || fs.enabled === false) { rootEl.hidden = true; paintPill(); return; }
       rootEl.hidden = false;
       var l = fs.live, mode = !l ? (fs.ready ? 'idle' : 'notready') : l.you === 'b' && l.phase === 'challenge' ? 'incoming' : 'live';
       quota.textContent = fs.left + ' of ' + fs.perWindow + ' challenge' + (fs.perWindow === 1 ? '' : 's') + ' left';
@@ -467,12 +523,13 @@
         } catch (e) { /* a missing nicety, never an error */ }
       }
       if (!l) { picking = ''; liveKey = ''; seenDuel = ''; }
+      paintPill();
       tick();
     }
     timer = setInterval(tick, 250);
-    function destroy() { clearInterval(timer); clearTimeout(msgT); if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey); }
+    function destroy() { clearInterval(timer); clearTimeout(msgT); if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey); if (io) io.disconnect(); pill.remove(); if (typeof document !== 'undefined' && document.body) document.body.classList.remove('has-duel-pill'); }
     return { update: update, destroy: destroy };
   }
 
-  return { MOVES: MOVES, LABEL: LABEL, ICONS: ICONS, ARROW: ARROW, arrows: arrows, matchCombo: matchCombo, clock: clock, tvLines: tvLines, phoneLines: phoneLines, createTV: createTV, createPhone: createPhone };
+  return { MOVES: MOVES, LABEL: LABEL, ICONS: ICONS, ARROW: ARROW, arrows: arrows, matchCombo: matchCombo, nudge: nudge, clock: clock, tvLines: tvLines, phoneLines: phoneLines, createTV: createTV, createPhone: createPhone };
 });
