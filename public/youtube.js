@@ -1077,6 +1077,8 @@
         : '"' + track.title + '" has no playable video on YouTube, so it was skipped.';
       return null;
     },
+    // The video playing now (its 11-character id), so the host can save or replay exactly what was heard.
+    nowVideo: function () { return on && cur ? cur : null; },
     pause: function () { paused = true; try { player.pauseVideo(); } catch (e) { /* ignore */ } },
     resume: function () { paused = false; try { player.playVideo(); } catch (e) { /* ignore */ } },
     stop: function () { playbackAttempt++; on = false; paused = true; try { if (player) player.stopVideo(); } catch (e) { /* ignore */ } cur = null; if (dock) dock.hidden = true; },

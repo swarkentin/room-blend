@@ -182,6 +182,16 @@ const newRoom = async (who) => { const r = (await req('POST', '/api/rooms', unde
   assert.strictEqual((await req('GET', P, null, as('pam'))).json.playlists.length, 1);
   ok('house playlists: an account keeps a library of them, private to it, created, renamed, refilled and deleted');
 
+  // Saving a song from Now playing or the Played list adds to the end of a playlist, leaving out songs it already has.
+  const add = await req('POST', P + '/' + plId + '/songs', { songs: [{ title: 'hurt', artist: 'JOHNNY CASH' }, { title: 'Creep', artist: 'Radiohead', yt: 'XFkzRNyygfk' }] }, as('pam'));
+  assert.strictEqual(add.status, 200); assert.strictEqual(add.json.added, 1);
+  assert.deepStrictEqual(add.json.playlist.songs.map((x) => x.title), ['Schism', 'So What', 'Hurt', 'Creep']);
+  assert.strictEqual((await req('GET', P + '/' + plId, null, as('pam'))).json.playlist.songs[3].yt, 'XFkzRNyygfk');
+  assert.strictEqual((await req('POST', P + '/' + plId + '/songs', { songs: [{ title: 'X', artist: 'Y' }] }, as('quin'))).status, 404, 'not into another account’s playlist');
+  assert.strictEqual((await req('POST', P + '/' + plId + '/songs', { songs: [{ title: 'X', artist: 'Y' }] }, { ...as('pam'), origin: 'https://evil.example' })).status, 403);
+  await req('PUT', P + '/' + plId, { name: 'Friday patio, late', songs: [...tracks, { title: 'Hurt', artist: 'Johnny Cash' }] }, as('pam'));
+  ok('a song saved while listening goes on the end of a playlist, once, and only into the account’s own');
+
   // A playlist from the library goes into a room: the room keeps its own copy, and the host view carries only its summary.
   const pr = await newRoom('pam');
   const full = (await req('GET', P + '/' + plId, null, as('pam'))).json.playlist;

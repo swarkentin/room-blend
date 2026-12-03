@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const Engine = require('./lib/engine');
-const { Room, rid, cleanPlaylist, cleanPlaylistName } = require('./lib/room');
+const { Room, rid, cleanPlaylist, cleanPlaylistName, MAX_PLAYLIST } = require('./lib/room');
 const L = require('./lib/log');
 const { createClient } = require('./lib/musicbrainz');
 const Deezer = require('./lib/deezer');
@@ -770,6 +770,19 @@ async function api(req, res, url) {
         return pl ? sendJson(res, 200, { playlist: pl }) : sendJson(res, 404, { error: 'playlist not found' });
       }
       if (parts.length === 3 && m === 'DELETE') return (await store.deletePlaylist(user.id, id)) ? sendJson(res, 200, { ok: true }) : sendJson(res, 404, { error: 'playlist not found' });
+      // POST /api/me/playlists/:id/songs { songs }: add songs to the end of a playlist (a song it already has is left out).
+      // Saving a song from Now playing or the Played list uses this, so it never overwrites edits made elsewhere.
+      if (parts.length === 4 && parts[3] === 'songs' && m === 'POST' && /^pl_[A-Za-z0-9_-]{1,40}$/.test(id)) {
+        const body = await readBody(req, PLAYLIST_BODY);
+        const pl = await store.getPlaylist(user.id, id);
+        if (!pl) return sendJson(res, 404, { error: 'playlist not found' });
+        const before = pl.songs.length;
+        const merged = cleanPlaylist({ songs: pl.songs.concat(Array.isArray(body.songs) ? body.songs : []) }) || { songs: [] };
+        const added = merged.songs.length - before;
+        const saved = added > 0 ? await store.savePlaylist(user.id, { id, name: pl.name, songs: merged.songs }) : pl;
+        if (!saved) return sendJson(res, 404, { error: 'playlist not found' });
+        return sendJson(res, 200, { added, full: merged.songs.length >= MAX_PLAYLIST, playlist: { id, name: pl.name, count: merged.songs.length, songs: merged.songs } });
+      }
       if ((parts.length === 2 && m === 'POST') || (parts.length === 3 && m === 'PUT')) {
         const body = await readBody(req, PLAYLIST_BODY);
         // An empty playlist is allowed here (a new one, before songs are added); the room needs at least one song to play it.
@@ -1092,6 +1105,19 @@ async function api(req, res, url) {
       L.count('youtube.titles', ids.length);
       return sendJson(res, 200, { videos: await videoTitles(ids) });
     }
+    // GET host/played?hours=24: every song the room played in the last day (at most), newest first, with the video each one
+    // played as when the host's player reported it, so the host can save it to a playlist or play it again.
+    if (act === 'played' && m === 'GET' && parts.length === 4) {
+      const hours = Number(url.searchParams.get('hours') ?? 24) || 24;
+      return sendJson(res, 200, { hours: Math.min(24, Math.max(1, hours)), played: room.playedView(hours) });
+    }
+    // POST host/playlist-songs { songs }: add songs to the end of the room's own playlist (the one kept without an account).
+    if (act === 'playlist-songs' && m === 'POST' && parts.length === 4) {
+      if (!Array.isArray(body.songs) || !body.songs.length) return sendJson(res, 400, { error: 'songs are required' });
+      const r = room.addPlaylistSongs(body.songs.slice(0, 500));
+      if (r.added) { saveRooms(); notify(code); tagHousePlaylist(room); }
+      return sendJson(res, 200, { ok: true, ...r });
+    }
     if (act === 'advance' && m === 'POST') { room.advance(); }
     else if (act === 'opts' && m === 'POST') { room.setOpts(body); saveRooms(); }
     // GET host/house: the house picks with the whole playlist (the host view carries only its name and size).
@@ -1102,7 +1128,7 @@ async function api(req, res, url) {
       if (body.remove && typeof body.id === 'string') {
         if (!room.removeRequest(body.id)) return sendJson(res, 404, { error: 'request not found' });
       } else {
-        const result = room.addRequest('', body.title, body.artist, true);
+        const result = room.addRequest('', body.title, body.artist, true, { yt: body.yt, artwork: body.artwork });
         if (!result.ok) return sendJson(res, 400, { error: result.error });
       }
       saveRooms();
@@ -1151,6 +1177,8 @@ async function api(req, res, url) {
       }
       else if (body.event === 'remote-ack' && room.remoteCommand && body.commandId === room.remoteCommand.id) { room.remotePaused = body.paused === true; room.remoteCommand = null; }
       else if (body.event === 'pause-state') room.remotePaused = body.paused === true;
+      // Which video is playing for the current song, and its length: kept on the song's play for the host's Played list.
+      else if (body.event === 'video') { if (room.notePlayed(String(body.trackId || ''), { yt: body.yt, duration: body.duration })) saveRooms(); return sendJson(res, 200, { ok: true }); }
       else if (body.event === 'unplayable') room.skipUnplayable(body.reason === 'too-long' ? 'too-long' : '');
     }
     else if (act === 'library' && m === 'POST') {
