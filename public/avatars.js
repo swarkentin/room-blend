@@ -213,8 +213,13 @@
     // On a TV nobody can hover, so now and then one guest gets a small card: about 5 seconds every ~20. One guest at a time,
     // never during a duel or while a mouse already shows a card, and never on top of the now-playing text, the QR code or the up-next list
     // (opts.spotAvoid): the card goes on a side with room, and if there is none this round is skipped.
-    var spotCheck = null;
-    function hideSpot() { clearInterval(spotCheck); spotCheck = null; if (spotRec) { spotRec.el.classList.remove('is-spot'); spotRec = null; } }
+    var spotCheck = null, spotWatch = null;
+    function hideSpot() {
+      clearInterval(spotCheck); spotCheck = null;
+      if (spotWatch) { spotWatch.disconnect(); spotWatch = null; }
+      if (spotRec) { spotRec.el.classList.remove('is-spot'); spotRec = null; }
+    }
+    function recheckSpot() { if (spotRec && !placeTip(spotRec, true)) hideSpot(); }
     function spotlight() {
       clearTimeout(spotT);
       hideSpot();
@@ -222,7 +227,7 @@
       if (!show) return;
       var ok = enabled && !fight && visible() && !(typeof document !== 'undefined' && document.hidden);
       var list = [];
-      recs.forEach(function (r) { if (r.placed && !r.hovered && !r.fighting && !r.el.hidden) list.push(r); });
+      recs.forEach(function (r) { if (r.placed && !r.hovered && !r.fighting && !r.walking && !r.el.hidden) list.push(r); });   // a walking guest would carry the card across the text
       if (!ok || !list.length) { spotT = setTimeout(spotlight, 2000); return; }
       var start = spotNext, rec = null;
       for (var k = 0; k < list.length && !rec; k++) {
@@ -232,8 +237,14 @@
       }
       if (!rec) { spotT = setTimeout(spotlight, Math.min(gap, 4000)); return; }   // nowhere calm to put a card: skip, try again soon
       spotRec = rec;
-      // The card was placed clear of the music text, but the up-next list can grow or the guest can move while it shows: keep checking, and tuck it away the moment it would cover something.
-      spotCheck = setInterval(function () { if (spotRec && !placeTip(spotRec, true)) hideSpot(); }, 400);
+      // The card was placed clear of the music text, but the up-next list, the song title or the card itself can change size
+      // while it shows. A ResizeObserver runs before the next paint, so a card that would now cover something is tucked away
+      // before it is ever drawn over the text; the interval stays as a fallback (and for browsers without one).
+      if (typeof ResizeObserver !== 'undefined') {
+        spotWatch = new ResizeObserver(recheckSpot);
+        [rec.tip].concat(opts.spotAvoid ? opts.spotAvoid() : []).forEach(function (el) { if (el) spotWatch.observe(el); });
+      }
+      spotCheck = setInterval(recheckSpot, 400);
       spotT = setTimeout(function () { hideSpot(); spotT = setTimeout(spotlight, gap); }, show);
     }
 
