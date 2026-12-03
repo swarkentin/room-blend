@@ -58,4 +58,21 @@ assert.ok(!M.isBad('Wings - Live and Let Die'));
 assert.ok(M.isBad('Radiohead - Creep (Official Remix)'));
 assert.ok(!M.isBad('Radiohead - Creep (Official Audio)'));
 ok('videos: official uploads rank first; covers, remixes, live and lyric versions are rejected');
+assert.ok(!vok(want('Creep', 'Radiohead'), v('Radiohead - Live at Glastonbury 1997 (Full Concert)', 'Radiohead')));
+assert.ok(!vok(want('Creep', 'Radiohead'), v('Radiohead - Creep (1 Hour Loop)', 'Loops')));
+assert.ok(!vok(want('Creep', 'Radiohead'), v('Thom Yorke Interview on Creep', 'Radiohead')));
+assert.ok(vok(want('Best of You', 'Foo Fighters'), v('Foo Fighters - Best Of You (Official Music Video)', 'Foo Fighters')));
+assert.ok(M.notSong('Pink Floyd - The Dark Side of the Moon (Full Album)'));
+assert.ok(M.notSong('Lofi Hip Hop Podcast Episode 12'));
+assert.ok(M.notSong('Rain sounds - 10 hours'));
+assert.ok(!M.notSong('Radiohead - Creep (Official Video)'));
+ok('videos that are not songs (full albums and concerts, loops, interviews, podcasts) are rejected, unless the song is named that');
+
+assert.ok(!M.tooLong(355)); // Bohemian Rhapsody
+assert.ok(!M.tooLong(548)); // Free Bird
+assert.ok(!M.tooLong(600));
+assert.ok(M.tooLong(22 * 60));
+assert.ok(M.tooLong(40 * 60));
+assert.ok(!M.tooLong(0) && !M.tooLong(NaN) && !M.tooLong(undefined)); // unknown length: let it play
+ok('songs up to ten minutes play; 22- and 40-minute videos are too long for a jukebox');
 console.log('\n' + n + ' checks passed');

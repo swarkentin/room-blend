@@ -66,7 +66,7 @@
   function scoreVideo(want, video) {
     var hay = core(video.title + ' ' + (video.channel || ''));
     var title = coverage(core(cleanTitle(want.title)), hay), artist = coverage(artistWords(want.artist), hay);
-    var bad = badVersion(video.title) && !badVersion(want.title);
+    var bad = (badVersion(video.title) && !badVersion(want.title)) || (JUNK.test(video.title || '') && !JUNK.test(want.title || ''));
     var official = /vevo|official|topic/i.test(video.channel || '') ? 0.2 : 0;
     return { title: title, artist: artist, bad: bad, score: title * 2 + artist - (bad ? 1.5 : 0) + official };
   }
@@ -80,9 +80,15 @@
       .sort(function (a, b) { return b.s.score - a.s.score; });
   }
 
-  // True for versions of a song we would not queue unasked: live, karaoke, remix, cover, compilations...
-  var JUNK = /full album|playlist|compilation|\bmix\b|\bhours?\b|non-?stop|medley|top \d+|best of|reaction/i;
+  // True for versions of a song we would not queue unasked: live, karaoke, remix, cover, compilations,
+  // and videos that are not songs at all (full concerts, interviews, podcasts, hour-long loops).
+  var JUNK = /full (?:album|concert|show|set|performance|ep)\b|playlist|compilation|\bmix\b|\bhours?\b|non-?stop|medley|top \d+|best of|reaction|documentary|interview|podcast|\bepisode\b|audiobook|\bloop(?:ed)?\b|extended (?:mix|version|edit)|live ?stream/i;
   function isBad(title) { return badVersion(title) || JUNK.test(title || ''); }
+  function notSong(title) { return JUNK.test(title || ''); }
 
-  return { isBad: isBad, words: words, core: core, cleanTitle: cleanTitle, cleanArtist: cleanArtist, scoreTrack: scoreTrack, scoreVideo: scoreVideo, acceptable: acceptable, rank: rank };
+  // Longest song a jukebox plays. Anything longer is a full album, a concert, an hour-long loop or not a song at all.
+  var MAX_SONG_SECONDS = 600;
+  function tooLong(seconds) { return Number.isFinite(seconds) && seconds > MAX_SONG_SECONDS; }
+
+  return { isBad: isBad, words: words, core: core, cleanTitle: cleanTitle, cleanArtist: cleanArtist, scoreTrack: scoreTrack, scoreVideo: scoreVideo, acceptable: acceptable, rank: rank, notSong: notSong, MAX_SONG_SECONDS: MAX_SONG_SECONDS, tooLong: tooLong };
 });

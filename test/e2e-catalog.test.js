@@ -38,7 +38,7 @@ const yt = http.createServer((req, res) => {
     return send(200, 'application/json', JSON.stringify({ items: q === 'jazz songs' ? [{ id: { playlistId: 'PLjazz' }, snippet: { title: 'Best Jazz Songs' } }] : [] }));
   }
   if (u.pathname === '/youtube/v3/playlistItems') { log.plItems++; return send(200, 'application/json', JSON.stringify({ items: PLITEMS })); }
-  if (u.pathname === '/youtube/v3/videos') { log.videoCalls++; return send(200, 'application/json', JSON.stringify({ items: u.searchParams.get('id').split(',').map((i) => VIDEOS[i]).filter(Boolean) })); }
+  if (u.pathname === '/youtube/v3/videos') { if (/status/.test(u.searchParams.get('part') || '')) log.videoCalls++; else log.lengthCalls = (log.lengthCalls || 0) + 1; /* a song lookup checking its results' lengths */ return send(200, 'application/json', JSON.stringify({ items: u.searchParams.get('id').split(',').map((i) => VIDEOS[i]).filter(Boolean) })); }
   if (u.pathname === '/youtube/v3/search') {
     const q = u.searchParams.get('q'); log.searches.push(q);
     return send(200, 'application/json', JSON.stringify({ items: [{ id: { videoId: 'sv_' + slug(q) }, snippet: { title: q + ' (Official Audio)', channelTitle: 'Artist - Topic' } }] }));

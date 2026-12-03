@@ -346,6 +346,16 @@
       .slice(0, 8).map(function (item) { return item.item.id; });
   }
 
+  // Search results carry no length, so one videos.list call (1 quota unit, not the scarce search quota) drops anything
+  // too long for a jukebox: 22-minute extended cuts, full albums, hour-long loops. If it fails, the player checks again.
+  async function songLengthOnly(ids, isCurrent) {
+    if (!ids.length) return ids;
+    try {
+      var v = await yapi('/videos', { part: 'contentDetails', id: ids.join(',') }, isCurrent), len = {};
+      (v.items || []).forEach(function (it) { len[it.id] = seconds((it.contentDetails || {}).duration); });
+      return ids.filter(function (id) { return !window.Match.tooLong(len[id]); });
+    } catch (e) { if (e && e.cancelled) throw e; return ids; }
+  }
   async function search(track, isCurrent) {
     var ck = (track.title + '|' + track.artist).toLowerCase(), hit = await cacheGet('search:' + ck);
     if (hit !== undefined) {
@@ -373,6 +383,7 @@
     var matches = M.rank(track, items, function (it) { return { title: (it.snippet || {}).title, channel: (it.snippet || {}).channelTitle }; }, M.scoreVideo)
       .filter(function (x) { return M.acceptable(x.s); })
       .map(function (x) { return x.item.id.videoId; });
+    matches = await songLengthOnly(matches, isCurrent);
     var ranked = await qualityOrder(matches, function (id) { return id; });
     await cachePut('search:' + ck, ranked, 'search', ranked.length ? 30 : 0.25);
     return ranked;
@@ -764,7 +775,7 @@
       var v = await yapi('/videos', { part: 'snippet,contentDetails,status', id: ids.slice(i, i + 50).join(',') });
       (v.items || []).forEach(function (it) {
         var st = it.status || {}, sn = it.snippet || {}, d = seconds((it.contentDetails || {}).duration);
-        if (st.embeddable !== true || st.privacyStatus !== 'public' || d < 60 || d > (loose ? 1200 : 600) || (!loose && M.isBad(sn.title))) return;
+        if (st.embeddable !== true || st.privacyStatus !== 'public' || d < 60 || M.tooLong(d) || (loose ? M.notSong(sn.title) : M.isBad(sn.title))) return;
         var t = parse(sn.title, sn.channelTitle);
         if (!t || seen[it.id]) return;
         seen[it.id] = 1;
@@ -845,6 +856,11 @@
   }
 
   // A video that would not play goes to the back of the song's list, so next time the others are tried first.
+  // A video too long for a jukebox never comes back for this song.
+  async function forget(track, id) {
+    var ck = (track.title + '|' + track.artist).toLowerCase(), hit = await cacheGet('search:' + ck);
+    if (Array.isArray(hit) && hit.indexOf(id) >= 0) await cachePut('search:' + ck, hit.filter(function (x) { return x !== id; }), 'search', 30);
+  }
   async function demote(track, id) {
     var ck = (track.title + '|' + track.artist).toLowerCase(), hit = await cacheGet('search:' + ck);
     if (Array.isArray(hit) && hit.indexOf(id) >= 0) await cachePut('search:' + ck, hit.filter(function (x) { return x !== id; }).concat(id), 'search', 30);
@@ -878,7 +894,15 @@
 
   function stateChange(e) {
     var s = e && e.data;
-    if (s === 1) { paused = false; curStarted = true; if (waiter) waiter(true); }
+    if (s === 1) {
+      paused = false; curStarted = true;
+      if (waiter) {
+        // The last line of defence: a known video, a pasted playlist or an old cached lookup can still be far too long.
+        var len = 0; try { len = player.getDuration(); } catch (err) { /* unknown: let it play */ }
+        if (window.Match.tooLong(len)) { try { player.stopVideo(); } catch (err) { /* ignore */ } waiter('long', len); }
+        else waiter(true);
+      }
+    }
     else if (s === 2) paused = true;
     // Ignore an ENDED event until this particular load has first reached PLAYING.
     // YouTube can emit a delayed end-state from the previous video while a new one loads.
@@ -891,11 +915,15 @@
     else if (cur && rctx) { cur = null; rctx.ended(); }
   }
 
-  // Loads one video. true: playing. null: this video cannot be played (try another). false: timed out.
+  // Loads one video. true: playing. null: this video cannot be played (try another). 'long': it is too long (try another). false: timed out.
   function tryVideo(id) {
     return new Promise(function (resolve) {
       var done = false, timer;
-      function fin(v) { if (done) return; done = true; clearTimeout(timer); waiter = null; resolve(v); }
+      function fin(v, len) {
+        if (done) return; done = true; clearTimeout(timer); waiter = null;
+        if (v === 'long') { cur = null; curStarted = false; note = 'That video runs ' + Math.round(len / 60) + ' minutes, too long for the jukebox, so it was skipped.'; }
+        resolve(v);
+      }
       timer = setTimeout(function () { note = 'YouTube did not start the song. Press play on the YouTube player in the corner.'; fin(false); }, 15000);
       waiter = fin; cur = id; curStarted = false; note = '';
       try { player.loadVideoById(id); } catch (e) { note = 'The YouTube player is not ready.'; fin(false); }
@@ -1036,15 +1064,17 @@
       else { try { ids = await search(track, isCurrent); } catch (e) { if (!e.cancelled) note = e.message; return e.quotaExceeded || e.skipTrack ? null : false; } }
       if (!isCurrent()) return false;
       if (!ids.length) { note = '"' + track.title + '" was not found on YouTube, so it was skipped.'; return null; }
-      var tries = ids.slice(0, 4);
+      var tries = ids.slice(0, 4), longOnes = 0;
       for (var i = 0; i < tries.length; i++) {
         var r = await tryVideo(tries[i]);
         if (r === true) { track.artwork = track.artwork || artworkFor(tries[i]); await recordPlayback(tries[i], true, track); await rememberPlayed(track, tries[i]); playedMeta(track); return true; }
         if (r === false) return false;
+        if (r === 'long') { longOnes++; await forget(track, tries[i]); await recordPlayback(tries[i], false, track); continue; }
         await recordPlayback(tries[i], false, track);
         await demote(track, tries[i]); // null: this video is unavailable or not embeddable, try the next one
       }
-      note = '"' + track.title + '" has no playable video on YouTube, so it was skipped.';
+      note = longOnes && longOnes === tries.length ? '"' + track.title + '" is too long for the jukebox (over ' + Math.round(window.Match.MAX_SONG_SECONDS / 60) + ' minutes), so it was skipped.'
+        : '"' + track.title + '" has no playable video on YouTube, so it was skipped.';
       return null;
     },
     pause: function () { paused = true; try { player.pauseVideo(); } catch (e) { /* ignore */ } },
