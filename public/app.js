@@ -947,14 +947,14 @@
     function clearBlockSelection() { blockSelection = null; $('block-selection').hidden = true; }
     function blockStatus(text) { $('block-search-status').textContent = text; }
     function blockClear() { var results = $('block-search-results'); results._view = (results._view || 0) + 1; results.replaceChildren(); results.hidden = true; }
-    function choose(selection, title, subtitle) {
+    function chooseBlock(selection, title, subtitle) {
       blockSelection = selection; blockClear();
       $('block-selection-title').textContent = title; $('block-selection-subtitle').textContent = subtitle;
       $('block-selection').hidden = false; blockStatus('Confirm to add this exclusion.');
     }
     function blockSongRow(item) {
       return resultRow({ tag: 'button', cls: 'song-suggestion', art: item.artwork || '', title: item.title, meta: RS.songMeta(item), badge: RS.stateLabel(item),
-        attrs: { role: 'option', onclick: function () { choose({ type: 'song', title: item.title, artist: item.artist }, item.title, item.artist); } } });
+        attrs: { role: 'option', onclick: function () { chooseBlock({ type: 'song', title: item.title, artist: item.artist }, item.title, item.artist); } } });
     }
     var blockLive = liveSearch({
       min: 3,
@@ -974,7 +974,7 @@
           var url = artistUrl(code, item);
           results.appendChild(resultRow({ tag: 'button', cls: 'song-suggestion', art: item.artwork || '', round: true, title: item.name,
             meta: item.disambiguation || (item.songs ? item.songs + (item.songs === 1 ? ' song in this room' : ' songs in this room') : 'Artist'),
-            attrs: { role: 'option', onclick: function () { choose({ type: 'artist', artist: item.name }, item.name, item.disambiguation || 'Artist'); } } }));
+            attrs: { role: 'option', onclick: function () { chooseBlock({ type: 'artist', artist: item.name }, item.name, item.disambiguation || 'Artist'); } } }));
           if (url && !interim) results.lastChild.insertAdjacentElement('afterend', h('button', { type: 'button', class: 'btn small sr-more', text: 'Block one of ' + item.name + '’s songs instead', onclick: function () {
             browse(results, { title: item.name, url: url, headers: H, focus: true, row: blockSongRow, back: function () { blockLive.changed(); } });
           } }));
