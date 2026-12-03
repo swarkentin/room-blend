@@ -188,6 +188,25 @@ const inList = new Set(playlist.songs.map(key));
   ok('YouTube without a key: the room chooses only songs with a known video, cycles them, and keeps the setting');
 }
 
+// ---- YouTube searches used up for the day: same as no key, so a stale queue cannot race through instant skips ----
+{
+  const r = mk();
+  r.setHouse({ enabled: true, genres: ['jazz'] });
+  r.addExtras('jazz', [{ title: 'Known Tune', artist: 'Someone', id: 'abcDEF12345', genres: ['jazz'] }], { pool: true, source: 'youtube' });
+  r.advance();
+  const all = r.catalog.tracks.length;
+  assert.ok(r.queue.some((q) => !q.track.nid && !q.track.yt), 'before: the queue holds songs that need a search');
+  assert.strictEqual(r.setKnownOnly(true, 'quota'), true);
+  assert.ok(r.queue.every((q) => q.track.nid || q.track.yt), 'after: every queued song has a known video');
+  assert.strictEqual(r.catalog.tracks.length, 1);
+  r.setKnownOnly(false);
+  assert.strictEqual(r.catalog.tracks.length, all, 'searches back (midnight Pacific or a new key): everything again');
+  // The player says why a song failed; unknown reasons are logged as plain "unplayable" and still skip.
+  const before = r.nowItem.track.id; assert.strictEqual(r.skipUnplayable('quota'), true); assert.notStrictEqual(r.nowItem.track.id, before);
+  const mid = r.nowItem.track.id; assert.strictEqual(r.skipUnplayable('<script>'), true); assert.notStrictEqual(r.nowItem.track.id, mid);
+  ok('YouTube out of searches: the room switches to known videos with its own message, and skips carry a reason');
+}
+
 // ---- "Play a playlist" + "Also play similar songs": the playlist's own genres reach further; the host can drop one ----
 {
   const r = mk();

@@ -615,13 +615,13 @@
           '<div id="video-slot" class="video-slot"></div>' +
         '</aside>' +
         '<div class="host-main">' +
-          '<nav class="host-tabs" role="tablist" aria-label="Host controls">' +
+          '<div class="host-tabbar"><nav class="host-tabs" role="tablist" aria-label="Host controls">' +
             '<button type="button" role="tab" id="tabbtn-queue" data-tab="queue" aria-controls="tab-queue">Up next<span class="tab-count" id="tabcount-queue"></span></button>' +
             '<button type="button" role="tab" id="tabbtn-played" data-tab="played" aria-controls="tab-played">Played</button>' +
             '<button type="button" role="tab" id="tabbtn-music" data-tab="music" aria-controls="tab-music">Music</button>' +
             '<button type="button" role="tab" id="tabbtn-guests" data-tab="guests" aria-controls="tab-guests">Guests<span class="tab-count" id="tabcount-guests"></span></button>' +
             '<button type="button" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings">Settings</button>' +
-          '</nav>' +
+          '</nav><div class="goto" id="goto-mount"></div></div>' +
           '<section class="tabpanel tab-queue" id="tab-queue" role="tabpanel" aria-labelledby="tabbtn-queue">' +
           '<div class="panel request-panel"><div class="sec-h"><h2>Jukebox requests</h2><span class="meta" id="request-count"></span></div><ol class="queue" id="host-requests"></ol><form class="host-add-song" id="host-request-form" autocomplete="off" aria-label="Add a song"><div class="host-add-heading">Add a song</div><label for="host-request-title">Song</label><input id="host-request-title" maxlength="100" required autocomplete="off" placeholder="Song title"><label for="host-request-artist">Artist</label><input id="host-request-artist" maxlength="100" required autocomplete="off" placeholder="Artist name"><p class="hint host-request-status" id="host-request-search-status" role="status"></p><p class="hint host-request-status" id="host-request-hint" role="status"></p></form></div>' +
           '<div class="panel up-next-panel"><div class="sec-h"><h2>Up next</h2><span class="meta"><span id="q-meta"></span> <button class="btn small" type="button" id="copy-queue">Copy list</button></span></div>' +
@@ -1214,7 +1214,7 @@
       S.playing = track.id;
       var r = await P.play(track);
       if (S.playing !== track.id) return;
-      if (r === null) { S.status = P.lastError ? P.lastError() : 'That song could not be played, so it was skipped.'; renderSource(); post('player', { event: 'unplayable', trackId: track.id }); return; }
+      if (r === null) { S.status = P.lastError ? P.lastError() : 'That song could not be played, so it was skipped.'; renderSource(); post('player', { event: 'unplayable', reason: P.lastReason ? P.lastReason() : '', trackId: track.id }); return; }
       if (!r) { S.playing = null; S.status = P.lastError ? P.lastError() : 'Could not start playback.'; renderSource(); }
       else {
         // Trigger visual effects only after the provider confirms playback; selected-but-unplayable

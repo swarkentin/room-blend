@@ -1194,6 +1194,33 @@ a.btn.primary { color: var(--on-primary, #fff); }
 .host-tabs [role="tab"][aria-selected="true"]:focus-visible { outline-color: var(--bg); }
 .host-tabs [role="tab"][aria-selected="true"] .tab-count { background: var(--bg); color: var(--ink); }
 
+/* "Go to…" (public/goto.js): a quiet search button at the end of the tab bar; / or Ctrl/Cmd+K opens it from anywhere. */
+.host-tabbar { position: relative; display: flex; align-items: flex-end; margin: 0 0 20px; }
+.host-tabbar .host-tabs { flex: 1 1 auto; min-width: 0; margin: 0; }
+.goto { flex: none; align-self: stretch; display: flex; align-items: flex-end; border-bottom: 2px solid var(--ink); padding: 0 0 5px 8px; }
+.goto-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 13px; padding: 5px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap; }
+.goto-btn:hover, .goto-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--line); background: var(--surface); }
+.goto-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.goto-btn kbd { font-family: var(--font-mono); font-size: 11px; line-height: 16px; min-width: 16px; text-align: center; padding: 0 4px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); background: var(--bg); }
+.goto-pop { position: absolute; z-index: 40; top: calc(100% + 6px); right: 0; width: min(380px, 100%); background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 8px; }
+.goto-pop[hidden] { display: none; }
+.goto-pop input { box-sizing: border-box; width: 100%; border: 1px solid var(--line); background: var(--bg); color: inherit; border-radius: 8px; padding: 9px 11px; font: inherit; }
+.goto-pop input:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+.goto-list { list-style: none; margin: 6px 0 0; padding: 0; max-height: min(340px, 60vh); overflow-y: auto; }
+.goto-list[hidden] { display: none; }
+.goto-opt { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 7px 9px; border-radius: 7px; cursor: pointer; }
+.goto-opt[aria-selected="true"] { background: var(--soft); }
+.goto-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.goto-tab .goto-name { font-weight: 600; }
+.goto-control .goto-name { color: var(--muted); }
+.goto-where { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
+.goto-empty { margin: 8px 4px 4px; font-size: 13px; color: var(--muted); }
+.goto-flash { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 10px; }
+@media (prefers-reduced-motion: no-preference) { .goto-flash { animation: goto-flash 1.6s ease-out forwards; } }
+@keyframes goto-flash { 0%, 55% { outline-color: var(--ink); } 100% { outline-color: transparent; } }
+@media (max-width: 640px) { .goto-word, .goto-btn kbd { display: none; } .goto-pop { width: auto; left: 0; } }
+@media (hover: none) { .goto-btn kbd { display: none; } }
+
 /* "Save to playlist" (public/savesong.js): a button with a small menu of the host's playlists. */
 .save-wrap { position: relative; display: inline-flex; align-items: center; gap: 8px; }
 .save-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: max-content; min-width: 230px; max-width: min(320px, 86vw); max-height: 320px; overflow: auto;

@@ -1123,7 +1123,7 @@ async function api(req, res, url) {
     // GET host/house: the house picks with the whole playlist (the host view carries only its name and size).
     else if (act === 'house' && m === 'GET') return sendJson(res, 200, { house: room.house });
     else if (act === 'house' && m === 'POST') { room.setHouse(body); saveRooms(); tagHousePlaylist(room); }
-    else if (act === 'known-only' && m === 'POST') { room.setKnownOnly(body.on === true); saveRooms(); }
+    else if (act === 'known-only' && m === 'POST') { room.setKnownOnly(body.on === true, body.why === 'quota' ? 'quota' : ''); saveRooms(); }
     else if (act === 'requests' && m === 'POST') {
       if (body.remove && typeof body.id === 'string') {
         if (!room.removeRequest(body.id)) return sendJson(res, 404, { error: 'request not found' });
@@ -1179,7 +1179,7 @@ async function api(req, res, url) {
       else if (body.event === 'pause-state') room.remotePaused = body.paused === true;
       // Which video is playing for the current song, and its length: kept on the song's play for the host's Played list.
       else if (body.event === 'video') { if (room.notePlayed(String(body.trackId || ''), { yt: body.yt, duration: body.duration })) saveRooms(); return sendJson(res, 200, { ok: true }); }
-      else if (body.event === 'unplayable') room.skipUnplayable(body.reason === 'too-long' ? 'too-long' : '');
+      else if (body.event === 'unplayable') room.skipUnplayable(typeof body.reason === 'string' ? body.reason : '');
     }
     else if (act === 'library' && m === 'POST') {
       const r = room.setLibrary(body.provider, body.label, body.tracks, body.refresh === true);
