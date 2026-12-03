@@ -13,9 +13,16 @@ async function openSourceSettings(page) {
   return details;
 }
 
-async function chooseSource(page, id) {
-  await openSourceSettings(page);
-  await page.click('#sp [data-src="' + id + '"]');
+// The panel can rerender (and close) between opening it and the click, which a busy CI machine makes more likely, so a
+// short click is tried again after reopening rather than waiting out one long timeout on a button that is now hidden.
+async function chooseSource(page, id, timeoutMs = 20000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    await openSourceSettings(page);
+    try { await page.click('#sp [data-src="' + id + '"]', { timeout: 2000 }); return; } catch (e) {
+      if (Date.now() > deadline) throw e;
+    }
+  }
 }
 
 module.exports = { openSourceSettings, chooseSource };
