@@ -17,7 +17,7 @@
   var KEY = 'rb-yt-key', CACHE_MAX = 12000, QUOTA_DAY = 'rb-yt-quota-day', API_NEXT = 'rb-yt-api-next';
   var DB_NAME = 'room-blend-youtube', DB_VERSION = 2, DB_STORE = 'entries';
   var cacheDbPromise = null, cacheMemory = Object.create(null), cacheWarning = '';
-  var SEARCH_DAILY_LIMIT = 90, DISCOVERY_DAILY_LIMIT = 65, SEARCH_BUDGET_KEY = 'rb-yt-search-budget';
+  var SEARCH_DAILY_LIMIT = 100, DISCOVERY_DAILY_LIMIT = 65, SEARCH_BUDGET_KEY = 'rb-yt-search-budget';
   var on = false, paused = true, busy = false, note = '', reason = '', knownOnlySent = null, player = null, dock = null, cur = null, curStarted = false, waiter = null, rctx = null, catalogueRequestId = 0;
   var apiQueue = Promise.resolve(), apiRetryMs = 1000, playbackAttempt = 0;
   var quotaPausedDay = '', API_INTERVAL_MS = Number.isFinite(Number(C.ytApiIntervalMs)) && Number(C.ytApiIntervalMs) >= 0 ? Number(C.ytApiIntervalMs) : 2000, MAX_RETRY_WAIT_MS = 5000, MIN_GENRE_TRACKS = 12;
@@ -170,8 +170,9 @@
   }
   function clearQuotaFuse() { quotaPausedDay = ''; lsDel(QUOTA_DAY); }
   // Search.list's 100-request daily limit is shared by API keys in the same Google Cloud project.
-  // Use one conservative browser-wide counter so switching keys cannot accidentally reset the local guard.
-  // Hold back 25 calls for playback lookups and leave a safety margin below Google's project cap.
+  // Use one browser-wide counter so switching keys cannot accidentally reset the local guard.
+  // The whole allowance is usable: hold back 35 calls for playback lookups. If Google refuses first (another browser or
+  // app spent some of the project's searches), its quotaExceeded answer pauses searches for the day (pauseForQuota).
   function searchBudget() {
     var value = storedObject(SEARCH_BUDGET_KEY), today = pacificDay();
     if (value.day !== today) value = { day: today, count: 0, discovery: 0 };
@@ -970,7 +971,7 @@
             ctx.rerender();
           } })]),
           msg,
-          el('p', { class: 'hint', text: 'YouTube Search has a separate daily limit (typically 100 requests). Room Blend conservatively allows 90 per key per Pacific day, reserving 25 for playback lookups and using at most 65 for discovery. Playlist reads and video details use a much larger quota. Successful discoveries stay in this browser for 30 days; empty searches are retried after 12 hours. ' + cacheWarning }),
+          el('p', { class: 'hint', text: 'YouTube Search has a separate daily limit (typically 100 requests). Room Blend uses up to all 100 per Pacific day, reserving 35 for playback lookups and using at most 65 for discovery. Playlist reads and video details use a much larger quota. Successful discoveries stay in this browser for 30 days; empty searches are retried after 12 hours. ' + cacheWarning }),
         ]);
         return folded ? el('details', { class: 'yt-key-more' }, [el('summary', { text: 'Add a free Google key to search any song' }), inner]) : inner;
       }
