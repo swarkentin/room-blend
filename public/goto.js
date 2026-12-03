@@ -21,7 +21,7 @@
     'music': 'source player',
     'music source': 'spotify youtube apple local files subsonic navidrome jellyfin provider player connect',
     'house music': 'background default style genre mood era when empty idle',
-    'playlists': 'saved playlist',
+    'playlists': 'saved playlist library new create rename delete reorder drag move find filter undo',
     'paste a youtube playlist': 'import link url',
     'add a free google key': 'youtube api key search any song',
     'guests': 'people listeners',

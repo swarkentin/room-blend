@@ -91,7 +91,7 @@ const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for
     await until(async () => /plays only “Sunday brunch” \(2 songs\)/.test(await text(A, '#house-now')), 6000, 'the sentence');
     const hv = await A.evaluate(async (c) => (await (await fetch('/api/rooms/' + c + '/host/house', { headers: window.RoomBlendHost.headers })).json()).house, code);
     assert.ok(hv.enabled && hv.use === 'playlist' && hv.playlist.id === made.id, JSON.stringify({ enabled: hv.enabled, use: hv.use, id: hv.playlist && hv.playlist.id }));
-    assert.ok(/Sunday brunch[\s\S]*2 songs · playing here/.test(await text(A, '#pl-library')));
+    assert.ok(/Sunday brunch[\s\S]*2 songs[\s\S]*Playing here/.test(await text(A, '#pl-library')));
     ok('"Play in this room" switches the room to that playlist, and the list shows which one plays here');
     // editing the playing one updates the account and the room
     await A.getByRole('button', { name: 'Remove Take Five' }).click();
