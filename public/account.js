@@ -267,7 +267,11 @@
     if (!linked && !linking[gid]) {
       // Signed in but not linked yet (just signed in, or joined before signing in): link now, once.
       linking[gid] = true;
-      call('POST', path, {}, H).then(function (r) { linking[gid] = false; if (!r.ok) { status.textContent = why(r, 'Could not load your saved unlocks.'); } });
+      call('POST', path, {}, H).then(function (r) {
+        linking[gid] = false;
+        // 401: the room no longer knows these credentials. The guest page is rejoining, and this mount is redrawn with the new ones.
+        if (!r.ok) status.textContent = r.status === 401 ? 'Reconnecting you to the room…' : why(r, 'Could not load your saved unlocks.');
+      });
     }
     line.textContent = linked ? 'Unlocks saved to your account (' + firstName(me) + '). They follow you to any room.' : 'Loading your saved unlocks…';
     var out = el('button', 'btn small acct-link', 'Sign out'); out.type = 'button';

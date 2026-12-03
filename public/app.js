@@ -1703,7 +1703,7 @@
         color: function (me) { return COLORS[(me && me.color || 0) % COLORS.length]; },
         save: function (look) { return http('PATCH', '/api/rooms/' + code + '/guests/' + reg.id, { look: look }, auth()).then(function (r) { return r.ok; }, function () { return false; }); },
         onNew: function (n) { var b = $('gv-dress-new'); if (b) { b.hidden = !n; b.textContent = n + ' new'; } },
-        account: { code: code, gid: reg.id, gkey: reg.key },
+        account: function () { return reg ? { code: code, gid: reg.id, gkey: reg.key } : null; },   // read fresh: a rejoin gives new credentials
       }) : null;
       $('glive-sec').replaceChildren(
         h('section', { class: 'playback-tracker' }, [
