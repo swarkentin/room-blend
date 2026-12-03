@@ -95,6 +95,9 @@ function sse(path) {
   assert.strictEqual(revealed.fight.b.hp, 80);
   ok('moves are secret until both are in, then the TV and phones see the reveal');
 
+  assert.match((await fight(ana, 'finish', { moves: ['up', 'up', 'up', 'up'] })).json.error, /nobody to finish/);
+  ok('a finisher combo is refused while the duel is still being fought');
+
   // The host's controls.
   assert.strictEqual((await req('POST', `/api/rooms/${code}/host/fights`, { cancel: true })).status, 401);
   assert.strictEqual((await req('POST', `/api/rooms/${code}/host/fights`, { cancel: true }, H)).status, 200);

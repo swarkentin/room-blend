@@ -89,10 +89,25 @@ const SHOTS = process.env.FIGHT_SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursiv
     await until(async () => (await pa.locator('.duel-move').first().isVisible()) && (await pb.locator('.duel-move').first().isVisible()), 10000, 'pick phase');
     await shot(pa, '5-phone-pick'); await shot(host, '6-tv-pick');
     const play = async (pg, label) => { await pg.locator('.duel-move').nth(['Strike', 'Feint', 'Guard'].indexOf(label)).click(); };
-    let rounds = 0, sawChaos = false;
+    let rounds = 0, sawChaos = false, finished = false;
     while (rounds < 9) {
       const over = await host.locator('.tvf-head.is-win').count() || /wins!|calls it|walked/i.test(await host.locator('.tvf-head').innerText().catch(() => ''));
       if (over) break;
+      // "Finish them!": the winner's phone shows a pad; punch in the first combo it offers.
+      for (const pg of [pa, pb]) {
+        if (finished || !(await pg.locator('.duel-arrow:enabled').count())) continue;
+        assert.match(await host.locator('.tvf-head').innerText(), /FINISH THEM/);
+        assert.strictEqual(await host.locator('.tvf-combo').count(), 2);
+        assert.strictEqual(await host.locator('.av.is-dazed').count(), 1);
+        await shot(host, '7b-tv-finish-them'); await shot(pg, '7c-phone-finish');
+        const code = await pg.locator('.duel-combo').first().locator('.duel-combo-code b').allInnerTexts();
+        for (const arrow of code) await pg.locator('.duel-arrow', { hasText: arrow }).click();
+        finished = true;
+        await until(async () => (await host.locator('.av.fin-micdrop, .av.fin-bassdrop, .av.fin-shred, .av.fin-scratch').count()) === 1, 6000, 'finisher on the TV');
+        await until(async () => (await host.locator('.tvf-head.is-finale').count()) === 1, 6000, 'finisher banner');
+        await host.waitForTimeout(1500); await shot(host, '7d-tv-finale');
+        ok('the winner punches in a combo and the finisher plays on the TV');
+      }
       if (await pa.locator('.duel-move:enabled').count() && await pb.locator('.duel-move:enabled').count()) {
         await play(pa, 'Strike'); await play(pb, 'Guard'); rounds++;
         if (await host.locator('.tvf-chaos').isVisible()) sawChaos = true;
@@ -108,7 +123,8 @@ const SHOTS = process.env.FIGHT_SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursiv
       }
       await host.waitForTimeout(250);
     }
-    await until(async () => /wins|calls it|walked/i.test(await host.locator('.tvf-head').innerText().catch(() => '')), 30000, 'result');
+    assert.ok(finished, 'Guard beats Strike every round, so the duel ends in a clean win and a finisher');
+    await until(async () => /wins|calls it|walked/i.test(await host.locator('.tvf-center').innerText().catch(() => '')), 30000, 'result');
     await shot(host, '8-tv-result');
     assert.match(await host.locator('.tvf-sub').innerText(), /moves up|already as high/); ok('the result says whose song moves, and by how much');
     await shot(pa, '9-phone-result');

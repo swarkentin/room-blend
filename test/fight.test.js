@@ -170,15 +170,30 @@ const accepted = (room, a, b) => {
   assert.ok(room.pickMove(a.id, 'strike', t).ok); assert.ok(room.pickMove(b.id, 'feint', t).ok);
   assert.strictEqual(room.fight.pending.reason, 'ko');
   t = room.fight.deadline; room.tickFight(t);
+  assert.strictEqual(room.fight.phase, 'finish', 'a knockout opens "Finish them!"');
+  const fin = room.fightPublic(t).finish;
+  assert.strictEqual(fin.by, 'a'); assert.strictEqual(fin.offer.length, F.FINALE_OFFER); assert.strictEqual(fin.done, null);
+  assert.ok(fin.offer.every((o) => F.FINALES[o.key] && o.title && o.code.length === F.COMBO_LEN));
+  assert.match(room.finishFight(b.id, fin.offer[0].code, t).error, /Only the winner/);
+  assert.match(room.finishFight(a.id, ['up'], t).error, /not one of the finishers/);
+  assert.match(room.finishFight(a.id, 'up,up,up,up', t).error, /not one of the finishers/);
+  assert.strictEqual(room.fight.phase, 'finish', 'a wrong combo costs nothing; keep trying');
+  assert.ok(room.fightPublic(t).result.bump, 'the song moved the moment the duel was won, before the finisher');
+  const done = room.finishFight(a.id, fin.offer[1].code, t);
+  assert.deepStrictEqual(done, { ok: true, finale: fin.offer[1].key });
   assert.strictEqual(room.fight.phase, 'over');
+  assert.strictEqual(room.fight.phaseMs, F.TIMES.finaleMs, 'a finisher gets a longer banner so the animation can play');
+  assert.match(room.finishFight(a.id, fin.offer[0].code, t).error, /nobody to finish/);
+  assert.ok(room.log[0].includes('Ana finished Bo with a ' + F.FINALES[fin.offer[1].key].title), room.log[0]);
   const res = room.fightPublic(t).result;
+  assert.strictEqual(res.finale, fin.offer[1].key);
   assert.deepStrictEqual([res.winnerId, res.loserId, res.reason, res.flawless], [a.id, b.id, 'ko', true]);
   const after = titles();
   assert.strictEqual(after.indexOf('Ana Song'), Math.max(0, before.length - 1 - 4), 'a flawless knockout climbs 4 places');
   assert.strictEqual(after.length, before.length, 'nobody\'s song is removed');
   assert.ok(res.bump.to < res.bump.from && res.bump.places === 4, JSON.stringify(res.bump));
   assert.deepStrictEqual(before.filter((x) => x !== 'Ana Song'), after.filter((x) => x !== 'Ana Song'), 'every other song keeps its order');
-  assert.ok(room.log[0].includes('Ana beat Bo'));
+  assert.ok(room.log[1].includes('Ana beat Bo'));
   clear(room);
   ok('a flawless knockout: 4 rounds, the winner\'s song climbs 4 places, nobody else\'s moves more than one, and the ring clears');
 }
@@ -199,7 +214,11 @@ const accepted = (room, a, b) => {
   assert.ok(room.fight.sudden, 'a level score after six rounds goes to sudden death');
   assert.strictEqual(room.fight.chaos, null);
   round(room, a, b, 'strike', 'feint');
-  assert.strictEqual(room.fight.phase, 'over');
+  assert.strictEqual(room.fight.phase, 'finish', 'a win on points earns a finisher too');
+  t = room.fight.deadline; room.tickFight(t);
+  assert.strictEqual(room.fight.phase, 'over', 'time ran out: no finisher, just the result');
+  assert.strictEqual(room.fight.result.finale, undefined);
+  assert.strictEqual(room.fight.phaseMs, F.TIMES.outroMs);
   assert.strictEqual(room.fight.result.reason, 'points');
   assert.strictEqual(room.fight.result.winnerId, a.id);
   const q = room.requestQueue.map((x) => x.title);
@@ -387,6 +406,84 @@ const accepted = (room, a, b) => {
   assert.ok(room.fightPublic(t).leftMs <= F.TIMES.challengeMs);
   assert.ok(!('fight' in room.screenView()) && !('fights' in room.screenView()), 'the QR screen carries no duel details');
   ok('phones get their allowance, who can be challenged and the live duel; the TV gets the public duel');
+}
+
+{ // finishers: the rules
+  for (const r of ['ko', 'points']) assert.ok(F.finaleEligible(r));
+  for (const r of ['forfeit', 'coin', 'abandoned', 'declined', 'cancelled']) assert.ok(!F.finaleEligible(r));
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  const seen = new Set();
+  for (let i = 0; i < 300; i++) {
+    const offer = F.finaleOffer(rnd);
+    assert.strictEqual(offer.length, F.FINALE_OFFER);
+    assert.notStrictEqual(offer[0].key, offer[1].key);
+    assert.notStrictEqual(offer[0].code[0], offer[1].code[0], 'combos start with different arrows');
+    for (const o of offer) { seen.add(o.key); assert.ok(o.code.length === F.COMBO_LEN && o.code.every((d) => F.DIRS.includes(d))); }
+  }
+  assert.strictEqual(seen.size, F.FINALE_KEYS.length, 'every finisher comes up');
+  const offer = [{ key: 'micdrop', code: ['down', 'down', 'up', 'left'] }, { key: 'shred', code: ['up', 'right', 'up', 'right'] }];
+  assert.deepStrictEqual(F.matchCombo(offer, ['down', 'down']), { status: 'partial' });
+  assert.deepStrictEqual(F.matchCombo(offer, ['down', 'down', 'up', 'left']), { status: 'done', key: 'micdrop' });
+  assert.deepStrictEqual(F.matchCombo(offer, ['up', 'right', 'up', 'right']), { status: 'done', key: 'shred' });
+  assert.deepStrictEqual(F.matchCombo(offer, ['left']), { status: 'miss' });
+  assert.deepStrictEqual(F.matchCombo(offer, ['down', 'down', 'up', 'left', 'up']), { status: 'miss' });
+  for (const bad of [null, 'down', [], [1, 2], ['down', 'kick']]) assert.deepStrictEqual(F.matchCombo(offer, bad), { status: 'miss' });
+  const UI = require('../public/fight.js');
+  for (const inp of [['down'], ['down', 'down', 'up', 'left'], ['left'], ['up', 'right', 'up', 'right']]) assert.deepStrictEqual(UI.matchCombo(offer, inp), F.matchCombo(offer, inp), 'the phone checks combos the same way as the server');
+  ok('finishers: only clean wins earn one; two different moves with combos that differ from the first arrow; combos are matched exactly');
+}
+
+{ // finishers in a room: a walk-off earns none; leaving or the host skips the show; the result stands
+  t = T0; let room = mkRoom();
+  let b = guest(room, 'Bo', 'jazz', 'Bo Song'), a = guest(room, 'Ana', 'rock', 'Ana Song');
+  accepted(room, a, b);
+  room.pickMove(b.id, 'strike', t); t = room.fight.deadline; room.tickFight(t); t = room.fight.deadline; room.tickFight(t);
+  room.pickMove(b.id, 'strike', t); t = room.fight.deadline; room.tickFight(t);
+  assert.deepStrictEqual([room.fight.phase, room.fight.result.reason, room.fight.finish], ['over', 'forfeit', null], 'no finisher for a walk-off');
+
+  const toFinish = () => {
+    t = T0 + 10 * 3600000; room = mkRoom();
+    b = guest(room, 'Bo', 'jazz', 'Bo Song'); a = guest(room, 'Ana', 'rock', 'Ana Song');
+    accepted(room, a, b);
+    for (let i = 0; i < 4; i++) { assert.ok(room.pickMove(a.id, 'strike', t).ok); assert.ok(room.pickMove(b.id, 'feint', t).ok); t = room.fight.deadline; room.tickFight(t); }
+    assert.strictEqual(room.fight.phase, 'finish');
+  };
+  toFinish();
+  assert.strictEqual(room.hostView().fight.phase, 'finish');
+  assert.strictEqual(room.fightGuestView(b.id).live.finish.offer.length, 2, 'every phone sees the combos, so the room can shout them');
+  assert.strictEqual(room.cancelFight(t), true);
+  assert.deepStrictEqual([room.fight.phase, room.fight.result.winnerId, room.fight.result.reason], ['over', a.id, 'ko'], 'the host can skip the show, never undo the win');
+  toFinish();
+  room.fightGuestLeft(b.id, t);
+  assert.strictEqual(room.fight.phase, 'over');
+  assert.strictEqual(room.fight.result.winnerId, a.id);
+  room.setFightOpts({ enabled: false }, t);
+  ok('a walk-off earns no finisher; the host or someone leaving skips the finisher, and the win stands');
+}
+
+{ // what the TV, the phones and the avatars' tags say around a finisher
+  const UI = require('../public/fight.js'), Av = require('../public/avatars.js');
+  const offer = [{ key: 'micdrop', title: 'Mic Drop', text: '…', code: ['down', 'down', 'up', 'left'] }, { key: 'bassdrop', title: 'Bass Drop', text: '…', code: ['up', 'up', 'down', 'right'] }];
+  const base = { id: 'f1', a: { id: 'A', name: 'Ana', hp: 60 }, b: { id: 'B', name: 'Bo', hp: 0 }, reveal: null,
+    result: { winnerId: 'A', loserId: 'B', reason: 'ko', bump: { title: 'Ana Song', places: 3, from: 5, to: 2 }, flawless: false } };
+  const fin = { ...base, phase: 'finish', finish: { by: 'a', offer, done: null } };
+  assert.strictEqual(UI.tvLines(fin).head, 'FINISH THEM!');
+  assert.match(UI.tvLines(fin).sub, /^Ana, punch in a finisher/);
+  assert.strictEqual(UI.phoneLines({ ...fin, you: 'a' }).head, 'Finish them!');
+  assert.match(UI.phoneLines({ ...fin, you: 'b' }).sub, /Ana is going for a finisher/);
+  assert.match(UI.phoneLines({ ...fin, you: null }).head, /Ana is going for a finisher/);
+  assert.deepStrictEqual([Av.fightStatus(fin, 'a'), Av.fightStatus(fin, 'b')], ['Finish them!', 'Dazed…']);
+  const over = { ...fin, phase: 'over', finish: { by: 'a', offer, done: 'micdrop' }, result: { ...base.result, finale: 'micdrop' } };
+  assert.strictEqual(UI.tvLines(over).head, 'MIC DROP!');
+  assert.match(UI.tvLines(over).sub, /^Ana wins\. “Ana Song” moves up 3 places/);
+  assert.strictEqual(UI.phoneLines({ ...over, you: 'a' }).head, 'Mic Drop! You won!');
+  assert.strictEqual(UI.phoneLines({ ...over, you: 'b' }).head, 'Ana hit you with a Mic Drop.');
+  assert.deepStrictEqual([Av.fightStatus(over, 'a'), Av.fightStatus(over, 'b')], ['Winner!', 'Flattened']);
+  const plain = { ...fin, phase: 'over' };
+  assert.strictEqual(UI.tvLines(plain).head, 'K.O.! Ana wins!', 'no finisher: the usual banner');
+  assert.strictEqual(Av.fightStatus(plain, 'b'), 'K.O.');
+  for (const k of F.FINALE_KEYS) assert.ok(Av.FINALE_PROPS[k], 'every finisher has a prop on the TV: ' + k);
+  ok('the TV, phones and name tags call out "Finish them!" and the finisher by name');
 }
 
 console.log(n + ' duel checks passed');

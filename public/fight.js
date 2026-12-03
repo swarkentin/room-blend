@@ -1,6 +1,7 @@
 // Duels, on screen. Two parts:
 //   createTV(...)    the big-screen overlay (cast view): who is fighting, the round clock, Chaos Cards, the move reveal, the result.
-//   createPhone(...) a guest's panel: who they can challenge, their allowance, answering a challenge, and picking moves.
+//   createPhone(...) a guest's panel: who they can challenge, their allowance, answering a challenge, picking moves,
+//                    and (for the winner) punching in a finisher combo.
 // The server decides everything (lib/fight.js, lib/room.js); this only draws what it is told and sends the guest's choices.
 // The sentences are made by pure functions (tvLines, phoneLines) so they can be tested in Node.
 (function (root, factory) {
@@ -22,6 +23,26 @@
     feint: '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M7 33C11 15 29 9 38 19l5-5 1 16-16-2 5-5C25 17 17 21 14 34z"/></svg>',
     guard: '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M24 3.5l16 6V23c0 10-7 17-16 21.5C15 40 8 33 8 23V9.5z"/><path class="ic-cut" d="M24 12v26M14 20h20"/></svg>',
   };
+
+  var ARROW = { up: '↑', down: '↓', left: '←', right: '→' };
+  var DIRS = ['up', 'down', 'left', 'right'];
+  function arrows(code) { return code.map(function (d) { return ARROW[d] || '?'; }).join(' '); }
+  /** The same check the server makes (lib/fight.js matchCombo): "done" with a key, "partial", or "miss". */
+  function matchCombo(offer, inputs) {
+    if (!inputs.length) return { status: 'partial' };
+    var partial = false;
+    for (var i = 0; i < (offer || []).length; i++) {
+      var o = offer[i], fits = inputs.every(function (d, j) { return o.code[j] === d; });
+      if (!fits) continue;
+      if (inputs.length === o.code.length) return { status: 'done', key: o.key };
+      partial = true;
+    }
+    return { status: partial ? 'partial' : 'miss' };
+  }
+  function finaleTitle(f, key) {
+    var o = f.finish && f.finish.offer ? f.finish.offer.filter(function (x) { return x.key === key; })[0] : null;
+    return o ? o.title : 'Finisher';
+  }
 
   function clock(ms) {
     var s = Math.max(0, Math.ceil(ms / 1000));
@@ -46,10 +67,15 @@
       if (rv.outcome === 'draw') return { head: 'CLASH!', sub: rv.text };
       return { head: (rv.outcome === 'a' ? a : b) + ' wins the round!', sub: rv.text };
     }
+    if (f.phase === 'finish' && r && r.winnerId) {
+      var fw = r.winnerId === f.a.id ? a : b;
+      return { head: 'FINISH THEM!', sub: fw + ', punch in a finisher on your phone! Everyone else: shout the combo!' };
+    }
     if (f.phase === 'over' && r) {
       if (!r.winnerId) return { head: r.text, sub: '' };
       var w = r.winnerId === f.a.id ? a : b, bump = r.bump;
       var moved = bump && bump.places ? '“' + bump.title + '” moves up ' + places(bump.places) + ', now ' + away(bump.to) + '.' : 'Their song is already as high as it can go.';
+      if (r.finale) return { head: finaleTitle(f, r.finale).toUpperCase() + '!', sub: w + ' wins. ' + moved + (r.flawless ? ' Flawless victory!' : '') };
       return {
         head: (r.reason === 'ko' ? 'K.O.! ' : '') + w + ' wins!',
         sub: (r.reason === 'forfeit' || r.reason === 'coin' ? r.text + ' ' : '') + moved + (r.flawless ? ' Flawless victory!' : ''),
@@ -61,7 +87,10 @@
   /** What one phone says. f is the guest's view of the duel ({...public duel, you: "a"|"b"|null, picked}). */
   function phoneLines(l) {
     var you = l.you;
-    if (!you) return { head: l.a.name + ' vs ' + l.b.name, sub: 'A duel is on the big screen.' };
+    if (!you) {
+      if (l.phase === 'finish' && l.result && l.result.winnerId) return { head: (l.result.winnerId === l.a.id ? l.a.name : l.b.name) + ' is going for a finisher!', sub: 'Shout the combo at them!' };
+      return { head: l.a.name + ' vs ' + l.b.name, sub: 'A duel is on the big screen.' };
+    }
     var me = l[you], foe = l[you === 'a' ? 'b' : 'a'], other = you === 'a' ? 'b' : 'a', rv = l.reveal, r = l.result;
     if (l.phase === 'challenge') return you === 'a'
       ? { head: 'Waiting for ' + foe.name + '…', sub: 'They have a few seconds to answer.' }
@@ -77,8 +106,13 @@
         sub: 'You played ' + LABEL[rv[you]] + '. ' + foe.name + ' played ' + LABEL[rv[other]] + '.' + (d < 0 ? ' You take ' + (-d) + '.' : d > 0 ? ' You heal ' + d + '.' : ''),
       };
     }
+    if (l.phase === 'finish' && r && r.winnerId) return r.winnerId === me.id
+      ? { head: 'Finish them!', sub: 'Your song already moved up. Punch in a combo for a finisher on the big screen.' }
+      : { head: 'Uh oh…', sub: foe.name + ' is going for a finisher. Brace yourself!' };
     if (l.phase === 'over' && r) {
       if (!r.winnerId) return { head: r.text, sub: '' };
+      if (r.winnerId === me.id && r.finale) return { head: finaleTitle(l, r.finale) + '! You won!', sub: r.bump && r.bump.places ? 'Your song moves up ' + places(r.bump.places) + ', now ' + away(r.bump.to) + '.' : 'Your song is already as high as it can go.' };
+      if (r.finale) return { head: foe.name + ' hit you with a ' + finaleTitle(l, r.finale) + '.', sub: 'You will bounce back. Your song stays in the line.' };
       if (r.winnerId === me.id) return { head: 'You won!', sub: r.bump && r.bump.places ? 'Your song moves up ' + places(r.bump.places) + ', now ' + away(r.bump.to) + '.' : 'Your song is already as high as it can go.' };
       return { head: foe.name + ' won this one.', sub: 'Your song stays in the line.' };
     }
@@ -121,7 +155,8 @@
     }
     var MA = moveCard('is-a'), MB = moveCard('is-b');
     var moves = el('div', 'tvf-moves'); moves.appendChild(MA.c); moves.appendChild(MB.c);
-    var center = el('div', 'tvf-center'); center.appendChild(chaos); center.appendChild(head); center.appendChild(sub); center.appendChild(moves);
+    var combos = el('div', 'tvf-combos');   // the finisher combos, big enough for the room to shout
+    var center = el('div', 'tvf-center'); center.appendChild(chaos); center.appendChild(head); center.appendChild(sub); center.appendChild(moves); center.appendChild(combos);
     rootEl.appendChild(strip); rootEl.appendChild(center);
 
     function paint(cell, side, f, colorIdx) {
@@ -144,7 +179,19 @@
       chip.textContent = f.phase === 'challenge' ? 'DUEL' : f.sudden ? 'SUDDEN DEATH' : 'ROUND ' + Math.max(1, f.round) + ' / ' + f.maxRounds;
       var t = tvLines(f);
       head.textContent = t.head; sub.textContent = t.sub;
-      head.className = 'tvf-head' + (f.phase === 'intro' ? ' is-fight' : '') + (f.phase === 'over' && f.result && f.result.winnerId ? ' is-win' : '');
+      head.className = 'tvf-head' + (f.phase === 'intro' || f.phase === 'finish' ? ' is-fight' : '') + (f.phase === 'over' && f.result && f.result.winnerId ? ' is-win' : '') + (f.phase === 'over' && f.result && f.result.finale ? ' is-finale' : '');
+      var showCombos = f.phase === 'finish' && !!f.finish;
+      combos.hidden = !showCombos;
+      if (showCombos) {
+        combos.replaceChildren();
+        f.finish.offer.forEach(function (o) {
+          var c = el('div', 'tvf-combo');
+          c.appendChild(el('div', 'tvf-combo-title', o.title));
+          c.appendChild(el('div', 'tvf-combo-code', arrows(o.code)));
+          c.appendChild(el('div', 'tvf-combo-text', o.text));
+          combos.appendChild(c);
+        });
+      }
       var showChaos = !!f.chaos && (f.phase === 'pick' || f.phase === 'reveal');
       chaos.hidden = !showChaos;
       if (showChaos) { chaosTitle.textContent = f.chaos.title; chaosText.textContent = f.chaos.text; }
@@ -179,7 +226,7 @@
         return;
       }
       active = true; cur = f; recvAt = Date.now();
-      var sig = [f.id, f.phase, f.round, f.a.hp, f.b.hp, f.a.locked, f.b.locked, f.chaos && f.chaos.key, f.result ? 1 : 0, opts.avatarsVisible && opts.avatarsVisible() ? 1 : 0].join('|');
+      var sig = [f.id, f.phase, f.round, f.a.hp, f.b.hp, f.a.locked, f.b.locked, f.chaos && f.chaos.key, f.result ? 1 : 0, f.result && f.result.finale || '', opts.avatarsVisible && opts.avatarsVisible() ? 1 : 0].join('|');
       if (sig !== lastSig) { lastSig = sig; render(f); }
       start(); tick();
       if (opts.view) opts.view.classList.add('has-fight');
@@ -234,7 +281,62 @@
       moveBtns[m.key] = b; movesEl.appendChild(b);
     });
     movesEl.hidden = true;
-    live.appendChild(liveChip); live.appendChild(liveBar); live.appendChild(meHp.r); live.appendChild(foeHp.r); live.appendChild(chaos); live.appendChild(liveHead); live.appendChild(liveSub); live.appendChild(movesEl);
+    // The winner's finisher pad: the combos on offer, what you have entered, and four arrows (arrow keys work too).
+    var finEl = el('div', 'duel-finish'), finList = el('ul', 'duel-combos'), finDots = el('div', 'duel-entered'), finPad = el('div', 'duel-pad'), finMsg = el('div', 'duel-sub duel-fin-msg');
+    finDots.setAttribute('aria-live', 'polite');
+    var padBtns = {}, entered = [], finSent = false, finKey = '';
+    DIRS.forEach(function (d) {
+      var b = el('button', 'duel-arrow is-' + d, ARROW[d]); b.type = 'button';
+      b.setAttribute('aria-label', d.charAt(0).toUpperCase() + d.slice(1));
+      b.addEventListener('click', function () { press(d); });
+      padBtns[d] = b; finPad.appendChild(b);
+    });
+    finEl.appendChild(finList); finEl.appendChild(finDots); finEl.appendChild(finPad); finEl.appendChild(finMsg);
+    finEl.hidden = true;
+    function myFinish(l) { return !!l && l.phase === 'finish' && !!l.finish && !!l.you && l.finish.by === l.you; }
+    function paintFinish(l) {
+      var show = !!l && l.phase === 'finish' && !!l.finish;
+      finEl.hidden = !show;
+      if (!show) return;
+      var mine = myFinish(l);
+      finPad.hidden = !mine; finDots.hidden = !mine;
+      finList.replaceChildren();
+      l.finish.offer.forEach(function (o) {
+        var li = el('li', 'duel-combo'), code = el('span', 'duel-combo-code');
+        o.code.forEach(function (d, i) {
+          var k = el('b', i < entered.length && mine && matchCombo([o], entered).status !== 'miss' ? 'is-hit' : null, ARROW[d]);
+          code.appendChild(k);
+        });
+        li.appendChild(el('strong', null, o.title)); li.appendChild(code);
+        finList.appendChild(li);
+      });
+      finDots.textContent = entered.length ? arrows(entered) : '…';
+      DIRS.forEach(function (d) { padBtns[d].disabled = !mine || finSent; });
+    }
+    function press(d) {
+      var l = fs && fs.live;
+      if (!myFinish(l) || finSent) return;
+      entered.push(d);
+      var m = matchCombo(l.finish.offer, entered);
+      if (m.status === 'miss') {
+        entered = []; finMsg.textContent = 'Fumbled! Start again.';
+        try { if (navigator.vibrate) navigator.vibrate(120); } catch (e) { /* */ }
+      } else if (m.status === 'done') {
+        finSent = true; finMsg.textContent = 'Finishing…';
+        try { if (navigator.vibrate) navigator.vibrate([40, 30, 40, 30, 120]); } catch (e) { /* */ }
+        var moves = entered.slice();
+        send('finish', { moves: moves }).then(function (r) { if (!r.ok) { finSent = false; entered = []; paintFinish(fs && fs.live); } });
+      } else finMsg.textContent = '';
+      paintFinish(l);
+    }
+    function onKey(e) {
+      var d = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+      if (!d || !myFinish(fs && fs.live)) return;
+      e.preventDefault(); press(d);
+    }
+    if (typeof document !== 'undefined') document.addEventListener('keydown', onKey);
+
+    live.appendChild(liveChip); live.appendChild(liveBar); live.appendChild(meHp.r); live.appendChild(foeHp.r); live.appendChild(chaos); live.appendChild(liveHead); live.appendChild(liveSub); live.appendChild(movesEl); live.appendChild(finEl);
 
     rootEl.appendChild(headRow); rootEl.appendChild(intro); rootEl.appendChild(notReady); rootEl.appendChild(incoming); rootEl.appendChild(live); rootEl.appendChild(roster); rootEl.appendChild(msg);
 
@@ -308,12 +410,16 @@
       var t = phoneLines(l);
       liveHead.textContent = t.head; liveSub.textContent = t.sub;
       paintMoves(l);
+      var fk = l.phase === 'finish' ? l.id : '';
+      if (fk !== finKey) { finKey = fk; entered = []; finSent = false; finMsg.textContent = ''; }
+      paintFinish(l);
       // A buzz when it is time to pick, and when you win.
       var key = l.id + ':' + l.phase + ':' + l.round;
       if (key !== liveKey) {
         liveKey = key;
         if (l.you && typeof navigator !== 'undefined' && navigator.vibrate) {
           if (l.phase === 'pick') navigator.vibrate(40);
+          else if (l.phase === 'finish' && l.finish && l.finish.by === l.you) navigator.vibrate([80, 40, 80, 40, 80]);
           else if (l.phase === 'over' && l.result && l.result.winnerId === me.id) navigator.vibrate([60, 40, 60]);
         }
         if (l.phase !== 'pick') picking = '';
@@ -364,9 +470,9 @@
       tick();
     }
     timer = setInterval(tick, 250);
-    function destroy() { clearInterval(timer); clearTimeout(msgT); }
+    function destroy() { clearInterval(timer); clearTimeout(msgT); if (typeof document !== 'undefined') document.removeEventListener('keydown', onKey); }
     return { update: update, destroy: destroy };
   }
 
-  return { MOVES: MOVES, LABEL: LABEL, ICONS: ICONS, clock: clock, tvLines: tvLines, phoneLines: phoneLines, createTV: createTV, createPhone: createPhone };
+  return { MOVES: MOVES, LABEL: LABEL, ICONS: ICONS, ARROW: ARROW, arrows: arrows, matchCombo: matchCombo, clock: clock, tvLines: tvLines, phoneLines: phoneLines, createTV: createTV, createPhone: createPhone };
 });

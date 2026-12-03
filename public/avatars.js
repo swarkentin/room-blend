@@ -43,6 +43,16 @@
   /** Colour band for a health bar: plenty, getting low, nearly out. */
   function hpTone(hp) { return hp > 50 ? 'ok' : hp > 25 ? 'low' : 'crit'; }
 
+  // What the loser's tag says after a finisher.
+  var FINALE_STATUS = { micdrop: 'Flattened', bassdrop: 'Blown away', shred: 'Extra crispy', scratch: 'Scratched' };
+  // The finisher's prop, drawn over the stage (constant markup). Bass Drop's speaker stands by the winner; the rest land on the loser.
+  var FINALE_PROPS = {
+    micdrop: '<svg viewBox="0 0 40 120" aria-hidden="true" focusable="false"><rect x="17" y="0" width="6" height="58" rx="2" fill="#2b2f3a"/><rect x="12" y="54" width="16" height="30" rx="5" fill="#3a3f4d"/><ellipse cx="20" cy="96" rx="18" ry="22" fill="#9aa4b5"/><path d="M5 90h30M4 98h32M6 106h28M20 74v44M11 78v36M29 78v36" stroke="#5c6577" stroke-width="2.2"/></svg>',
+    bassdrop: '<svg viewBox="0 0 60 100" aria-hidden="true" focusable="false"><rect x="2" y="2" width="56" height="96" rx="6" fill="#1d2029" stroke="#4b5263" stroke-width="3"/><circle cx="30" cy="28" r="13" fill="#3a3f4d"/><circle cx="30" cy="28" r="5" fill="#9aa4b5"/><circle cx="30" cy="68" r="21" fill="#3a3f4d"/><circle cx="30" cy="68" r="8" fill="#9aa4b5"/></svg>',
+    shred: '<svg viewBox="0 0 50 120" aria-hidden="true" focusable="false"><path d="M30 0L8 60h16L12 120 44 46H27L40 0z" fill="#ffe14d" stroke="#fff6b0" stroke-width="2"/></svg><i class="fp-smoke"></i><i class="fp-smoke s2"></i><i class="fp-smoke s3"></i>',
+    scratch: '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="48" fill="#15171d"/><circle cx="50" cy="50" r="40" fill="none" stroke="#2c3040" stroke-width="2"/><circle cx="50" cy="50" r="30" fill="none" stroke="#2c3040" stroke-width="2"/><circle cx="50" cy="50" r="15" fill="#e23e57"/><circle cx="50" cy="50" r="3" fill="#15171d"/></svg>',
+  };
+
   /**
    * The short line above a fighter's name: what they are doing right now.
    * f is the public duel the server sends the TV; side is "a" (the challenger) or "b".
@@ -53,7 +63,12 @@
     if (f.phase === 'intro') return 'Ready?';
     if (f.phase === 'pick') return me.locked ? 'Locked in' : me.streak >= 2 ? 'On fire!' : 'Choosing…';
     if (f.phase === 'reveal') return rv && rv.fire === side ? 'On fire!' : rv && rv.underdog === side ? 'Underdog!' : '';
-    if (f.phase === 'over') return r && r.winnerId ? (r.winnerId === me.id ? 'Winner!' : r.reason === 'ko' ? 'K.O.' : '') : '';
+    if (f.phase === 'finish') return r && r.winnerId === me.id ? 'Finish them!' : 'Dazed…';
+    if (f.phase === 'over') {
+      if (!r || !r.winnerId) return '';
+      if (r.winnerId === me.id) return 'Winner!';
+      return r.finale ? FINALE_STATUS[r.finale] || 'Finished!' : r.reason === 'ko' ? 'K.O.' : '';
+    }
     return '';
   }
 
@@ -301,7 +316,7 @@
       el.appendChild(fx); el.appendChild(flip); el.appendChild(hud); el.appendChild(tip);
       var rec = { id: e.id, el: el, tip: tip, sprite: sprite, lookSig: '', progress: null, x: 0, placed: false, walking: false, hovered: false, mood: '', dancing: false, sig: '',
         nameEl: nameEl, nameText: '', statusEl: statusEl, hp: hp, hpFill: hpFill, hpNum: hpNum,
-        fighting: false, inRing: false, faceAfter: null, lastRound: 0, moveT: null };
+        fighting: false, inRing: false, faceAfter: null, lastRound: 0, moveT: null, finale: '' };
       function over() { rec.hovered = true; placeTip(rec); }
       function out() { rec.hovered = false; }
       el.addEventListener('pointerenter', over); el.addEventListener('pointerleave', out);
@@ -324,7 +339,8 @@
       var wasInRing = rec.inRing;
       clearMove(rec);
       rec.fighting = false; rec.inRing = false; rec.lastRound = 0; rec.faceAfter = null;
-      rec.el.classList.remove('is-fighting', 'in-ring', 'is-win', 'is-ko', 'is-lose');
+      rec.el.classList.remove('is-fighting', 'in-ring', 'is-win', 'is-ko', 'is-lose', 'is-dazed', 'is-finisher', 'fin-micdrop', 'fin-bassdrop', 'fin-shred', 'fin-scratch', 'fin-by-bassdrop');
+      rec.finale = ''; clearProps(rec);
       rec.statusEl.textContent = '';
       if (!wasInRing) return;
       var spans = freeSpans();
@@ -338,11 +354,30 @@
       p.textContent = (delta > 0 ? '+' : '−') + Math.abs(delta);
       rec.el.appendChild(p); setTimeout(function () { p.remove(); }, 1700);
     }
+    function clearProps(rec) { rec.el.querySelectorAll('.av-finale').forEach(function (n) { n.remove(); }); }
+    function addProp(rec, key) {
+      var p = document.createElement('div'); p.className = 'av-finale fp-' + key; p.setAttribute('aria-hidden', 'true');
+      p.innerHTML = FINALE_PROPS[key];   // constant markup
+      rec.el.appendChild(p);
+    }
+    // A finisher plays once per duel: the loser gets the fin-<key> animation, and the prop lands where it belongs.
+    function playFinale(rec, f, side) {
+      var r = f.result, key = r && r.finale;
+      if (!key || !FINALE_PROPS[key]) return;
+      var tag = f.id + ':' + key;
+      if (rec.finale === tag) return;
+      rec.finale = tag;
+      var winner = r.winnerId === f[side].id;
+      if (winner) { if (key === 'bassdrop') { rec.el.classList.add('fin-by-bassdrop'); addProp(rec, key); } return; }
+      rec.el.classList.remove('is-ko', 'is-lose', 'is-dazed');
+      rec.el.classList.add('fin-' + key);
+      if (key !== 'bassdrop') addProp(rec, key);
+    }
     function applyFight() {
       if (!visible()) return;
       var any = stage.querySelector('.av'); if (any) avW = any.offsetWidth || avW;
       var f = fight;
-      var ring = !!f && (f.phase === 'intro' || f.phase === 'pick' || f.phase === 'reveal' || (f.phase === 'over' && !!(f.result && f.result.winnerId)));
+      var ring = !!f && (f.phase === 'intro' || f.phase === 'pick' || f.phase === 'reveal' || f.phase === 'finish' || (f.phase === 'over' && !!(f.result && f.result.winnerId)));
       var spots = f ? ringSpots() : null;
       recs.forEach(function (rec, id) {
         var side = f ? (id === f.a.id ? 'a' : id === f.b.id ? 'b' : null) : null;
@@ -362,8 +397,12 @@
         rec.hp.setAttribute('data-tone', hpTone(me.hp));
         rec.statusEl.textContent = fightStatus(f, side);
         rec.el.classList.toggle('is-win', !!won && f.result.winnerId === me.id);
-        rec.el.classList.toggle('is-ko', !!won && f.result.winnerId !== me.id && f.result.reason === 'ko');
-        rec.el.classList.toggle('is-lose', !!won && f.result.winnerId !== me.id && f.result.reason !== 'ko');
+        var finale = !!won && !!f.result.finale, finishing = f.phase === 'finish' && f.result && f.result.winnerId;
+        rec.el.classList.toggle('is-ko', !!won && !finale && f.result.winnerId !== me.id && f.result.reason === 'ko');
+        rec.el.classList.toggle('is-lose', !!won && !finale && f.result.winnerId !== me.id && f.result.reason !== 'ko');
+        rec.el.classList.toggle('is-finisher', !!finishing && f.result.winnerId === me.id);
+        rec.el.classList.toggle('is-dazed', !!finishing && f.result.winnerId !== me.id);
+        if (finale) playFinale(rec, f, side);
         var rv = f.phase === 'reveal' ? f.reveal : null;
         if (rv && rec.lastRound !== rv.round) {   // each round's reveal plays once
           rec.lastRound = rv.round;
@@ -454,5 +493,5 @@
     return { update: update, layout: layout, setEnabled: setEnabled, setFight: setFight, spotlight: spotlight };
   }
 
-  return { mood: mood, outfitFor: outfitFor, svgFor: svgFor, trendSVG: trendSVG, trendDir: trendDir, Wardrobe: WR, create: create, LABELS: LABELS, isWeenArtist: isWeenArtist, hpTone: hpTone, fightStatus: fightStatus };
+  return { mood: mood, outfitFor: outfitFor, svgFor: svgFor, trendSVG: trendSVG, trendDir: trendDir, Wardrobe: WR, create: create, LABELS: LABELS, isWeenArtist: isWeenArtist, hpTone: hpTone, fightStatus: fightStatus, FINALE_PROPS: FINALE_PROPS };
 });
