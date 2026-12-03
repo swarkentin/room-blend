@@ -1,11 +1,12 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // "Spotify: my songs": the host's saved songs become the catalogue and stay in sync. Fake Spotify + real Chromium.
 const http = require('http');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
 const { openSourceSettings, chooseSource } = require('./helpers/source-settings');
-const SP_PORT = 4873, APP_PORT = 4872;
+const SP_PORT = port(4873), APP_PORT = port(4872);
 const APP = 'http://127.0.0.1:' + APP_PORT, SP = 'http://127.0.0.1:' + SP_PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const log = { plays: [], libCalls: 0, scopes: '' };
@@ -44,7 +45,7 @@ const until = async (fn, ms = 10000, what = 'condition') => { const t0 = Date.no
 
 (async () => {
   await new Promise((r) => fake.listen(SP_PORT, '127.0.0.1', r));
-  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SPOTIFY_CLIENT_ID: 'fakeid', DATA_DIR: require('os').tmpdir() + '/rb-sync-' + Date.now(),
+  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: 'fakeid', DATA_DIR: require('os').tmpdir() + '/rb-sync-' + Date.now(),
     SPOTIFY_API_BASE: SP + '/v1', SPOTIFY_ACCOUNTS_BASE: SP, SPOTIFY_SDK_URL: SP + '/spotify-player.js' }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch(); const errors = [];

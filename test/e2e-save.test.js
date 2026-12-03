@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Saving songs while listening, in the browser: "Save to playlist" in Now playing and (quietly) on the TV view, and the Played tab,
 // where the last 24 hours of songs can be saved or played again. Without an account the room's own playlist takes them; signed
 // in, any playlist in the account, or a new one. Accounts use the stand-in auth provider (lib/auth-fake.js).
@@ -6,13 +7,13 @@ const http = require('http'), os = require('os'), path = require('path'), fs = r
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const PORT = 4931, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4931), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-save-'));
-  const env = Object.assign({}, process.env, { PORT, DATA_DIR: tmp, AUTH_PROVIDER: 'fake', ALLOW_FAKE_AUTH: '1', AUTH_METHODS: 'email', MUSICBRAINZ_SEARCH_DISABLED: '1' });
+  const env = Object.assign({}, process.env, { PORT, SETTLE_DEFAULT_S: '0', DATA_DIR: tmp, AUTH_PROVIDER: 'fake', ALLOW_FAKE_AUTH: '1', AUTH_METHODS: 'email', MUSICBRAINZ_SEARCH_DISABLED: '1' });
   delete env.DATABASE_URL;
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env, stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');

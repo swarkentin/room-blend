@@ -73,6 +73,8 @@ function sse(path) {
   assert.strictEqual((await req('POST', '/api/rooms/' + code + '/host/advance', {}, { 'x-host-key': 'nope' })).status, 401); ok('host actions need the host key');
 
   const H = { 'x-host-key': hostKey };
+  // Guests count straight away: the arrival delay has its own tests, and waiting it out here only made this suite slow.
+  assert.strictEqual((await req('POST', `/api/rooms/${code}/host/opts`, { settle: 0 }, H)).status, 200);
   const host = sse(`/api/rooms/${code}/events?key=${hostKey}`);
   await host.waitFor((s) => s.guests && s.guests.length === 0); ok('host stream opens with room state');
 
@@ -124,6 +126,7 @@ function sse(path) {
   // leave this assertion holding a stale track snapshot.
   const voteRoom = (await req('POST', '/api/rooms')).json;
   const voteHost = sse(`/api/rooms/${voteRoom.code}/events?key=${voteRoom.hostKey}`);
+  await req('POST', `/api/rooms/${voteRoom.code}/host/opts`, { settle: 0 }, { 'x-host-key': voteRoom.hostKey });
   const voteA = (await req('POST', `/api/rooms/${voteRoom.code}/guests`, { name: 'Vote A', genres: ['rock'] })).json;
   const voteB = (await req('POST', `/api/rooms/${voteRoom.code}/guests`, { name: 'Vote B', genres: ['rock'] })).json;
   const voteGuestA = sse(`/api/rooms/${voteRoom.code}/events?gid=${voteA.guestId}&gkey=${voteA.guestKey}`);
@@ -146,6 +149,7 @@ function sse(path) {
   // With one active guest, that guest's skip vote is enough.
   const soloRoom = (await req('POST', '/api/rooms')).json;
   const soloHost = sse(`/api/rooms/${soloRoom.code}/events?key=${soloRoom.hostKey}`);
+  await req('POST', `/api/rooms/${soloRoom.code}/host/opts`, { settle: 0 }, { 'x-host-key': soloRoom.hostKey });
   const soloGuest = (await req('POST', `/api/rooms/${soloRoom.code}/guests`, { name: 'Solo', genres: ['rock'] })).json;
   const soloHeaders = { 'x-guest-id': soloGuest.guestId, 'x-guest-key': soloGuest.guestKey };
   const soloEvents = sse(`/api/rooms/${soloRoom.code}/events?gid=${soloGuest.guestId}&gkey=${soloGuest.guestKey}`);

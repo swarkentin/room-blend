@@ -1,18 +1,19 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Signed-in guests keep their character unlocks across rooms and devices (stand-in auth provider, ALLOW_FAKE_AUTH=1).
 // Time in the room runs 120x faster here (PRESENCE_SPEED), and unlocks are saved to the account every second (WARDROBE_SAVE_MS).
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const PORT = 4913, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4913), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 const dlg = '[role=dialog][aria-modal=true]';
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-wacct-'));
-  const env = Object.assign({}, process.env, { PORT, DATA_DIR: tmp, AUTH_PROVIDER: 'fake', ALLOW_FAKE_AUTH: '1', AUTH_METHODS: 'email', PRESENCE_SPEED: '120', WARDROBE_SAVE_MS: '1000' }); delete env.DATABASE_URL;
+  const env = Object.assign({}, process.env, { PORT, SETTLE_DEFAULT_S: '0', DATA_DIR: tmp, AUTH_PROVIDER: 'fake', ALLOW_FAKE_AUTH: '1', AUTH_METHODS: 'email', PRESENCE_SPEED: '120', WARDROBE_SAVE_MS: '1000' }); delete env.DATABASE_URL;
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env, stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch(); const errors = [];

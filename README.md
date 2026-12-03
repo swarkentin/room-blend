@@ -131,8 +131,17 @@ Apache License 2.0. See [LICENSE](LICENSE).
 
 ## Development
 
-    npm test                # engine, tag reader (needs ffmpeg), API
+    npm test                # engine, tag reader (needs ffmpeg), API, type check
     npm run test:browser    # end-to-end tests. Needs Playwright, ffmpeg and Python OpenCV
+
+Test files run side by side, one process each (`scripts/run-tests.js`); every `test/*.test.js` is picked up by name
+(`e2e*` files are browser tests). Useful options:
+
+    npm run test:browser -- e2e-join e2e-fight   # only files whose names contain these
+    npm test -- --jobs 1                         # one file at a time
+    node test/e2e-join.test.js                   # any file still runs on its own
+
+Browser tests take their ports from `test/helpers/ports.js` so they never collide when run together.
 
 Where things live:
 

@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Browser test for the shared YouTube catalogue, against a FAKE YouTube. Hosts have separate browsers (so separate IndexedDB).
 // What is shared is song lookups and video quality, and only once different rooms agree; playlists stay in each host's browser.
 const http = require('http');
@@ -7,7 +8,7 @@ const { spawn } = require('child_process');
 const { chromium } = require('playwright');
 const { chooseSource } = require('./helpers/source-settings');
 
-const APP_PORT = 4897, YT_PORT = 4898, APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT;
+const APP_PORT = port(4897), YT_PORT = port(4898), APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT;
 const GOOD = 'AIzaFakeKey_0123456789abcdefghijklmnopqrs';
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'condition') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
@@ -70,7 +71,7 @@ const play = async (page) => { await page.click('#yt-start'); await page.waitFor
 
 (async () => {
   await new Promise((r) => yt.listen(YT_PORT, '127.0.0.1', r));
-  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SPOTIFY_CLIENT_ID: '', DATABASE_URL: 'memory://e2e-catalog', SESSION_SECRET: 'e2e-catalog-secret-0123456789abcdef', MUSICBRAINZ_SEARCH_DISABLED: '1', YOUTUBE_API_BASE: YT + '/youtube/v3', YOUTUBE_IFRAME_URL: YT + '/iframe_api', YOUTUBE_API_INTERVAL_MS: '50' }), stdio: ['ignore', 'ignore', 'inherit'] });
+  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: '', DATABASE_URL: 'memory://e2e-catalog', SESSION_SECRET: 'e2e-catalog-secret-0123456789abcdef', MUSICBRAINZ_SEARCH_DISABLED: '1', YOUTUBE_API_BASE: YT + '/youtube/v3', YOUTUBE_IFRAME_URL: YT + '/iframe_api', YOUTUBE_API_INTERVAL_MS: '50' }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch();
   const errors = [], toApp = [];

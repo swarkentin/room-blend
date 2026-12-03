@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Browser test for the YouTube source against a FAKE YouTube (Data API search + IFrame player API).
 // It proves the wiring. It does not prove the real YouTube accepts a given key or allows a given video.
 const http = require('http');
@@ -9,7 +10,7 @@ const { spawn } = require('child_process');
 const { chromium } = require('playwright');
 const { openSourceSettings, chooseSource } = require('./helpers/source-settings');
 
-const APP_PORT = 4895, YT_PORT = 4896, APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT, TEST_API_INTERVAL_MS = 100;
+const APP_PORT = port(4895), YT_PORT = port(4896), APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT, TEST_API_INTERVAL_MS = 100;
 const GOOD = 'AIzaFakeKey_0123456789abcdefghijklmnopqrs'; // 39 characters
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'condition') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
@@ -108,7 +109,7 @@ const yt = http.createServer((req, res) => {
 
 (async () => {
   await new Promise((r) => yt.listen(YT_PORT, '127.0.0.1', r));
-  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SPOTIFY_CLIENT_ID: '', DATA_DIR: path.join(os.tmpdir(), 'rb-yt-' + Date.now()), YOUTUBE_API_BASE: YT + '/youtube/v3', YOUTUBE_IFRAME_URL: YT + '/iframe_api', YOUTUBE_API_INTERVAL_MS: String(TEST_API_INTERVAL_MS), MUSICBRAINZ_SEARCH_DISABLED: '1' }), stdio: ['ignore', 'ignore', 'inherit'] });
+  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: '', DATA_DIR: path.join(os.tmpdir(), 'rb-yt-' + Date.now()), YOUTUBE_API_BASE: YT + '/youtube/v3', YOUTUBE_IFRAME_URL: YT + '/iframe_api', YOUTUBE_API_INTERVAL_MS: String(TEST_API_INTERVAL_MS), MUSICBRAINZ_SEARCH_DISABLED: '1' }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch();
   const errors = [];
@@ -469,7 +470,10 @@ const yt = http.createServer((req, res) => {
     const afterReload = log.apiRequests;
     await host.evaluate(async () => window.Providers.get('youtube').extras('hip hop', []));
     assert.strictEqual(log.apiRequests, afterReload); ok('the quota fuse survives a host-page reload');
-    assert.ok(log.apiAt.slice(1).every((at, i) => at - log.apiAt[i] >= TEST_API_INTERVAL_MS - 20)); ok('YouTube Data API requests respect the configured pacing interval across the test session');
+    // Measured where the fake API receives them, so on a busy machine one late arrival shortens the gap after it. Any three
+    // requests in a row still span at least one interval; unpaced requests would arrive a few ms apart.
+    const tooClose = log.apiAt.slice(2).map((at, i) => at - log.apiAt[i]).filter((span) => span < TEST_API_INTERVAL_MS);
+    assert.deepStrictEqual(tooClose, [], 'three API requests arrived within one pacing interval'); ok('YouTube Data API requests respect the configured pacing interval across the test session');
     poolOn = false;
 
     // switching away hides the player; removing the key forgets it

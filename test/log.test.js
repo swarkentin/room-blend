@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Logging and /status: useful events, nothing private, status not public, clean shutdown.
 const http = require('http');
 const os = require('os');
@@ -7,7 +8,7 @@ const path = require('path');
 const assert = require('assert');
 const { spawn } = require('child_process');
 let n = 0; const ok = (s) => { n++; console.log('  ok  ' + s); };
-const PORT = 4890, DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-log-'));
+const PORT = port(4890), DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-log-'));
 const until = async (fn, ms = 6000, what = 'condition') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 50)); } };
 const req = (method, p, body, headers = {}) => new Promise((resolve, reject) => {
   const data = body ? JSON.stringify(body) : null;

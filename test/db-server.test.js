@@ -1,9 +1,11 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // The server with a database behind it (a named in-memory store stands in for Postgres, so no database is needed to run this):
 // rooms and their encrypted checkpoints survive a restart, and hosts share one YouTube catalogue.
 process.env.DATABASE_URL = 'memory://db-server-test';
 process.env.SESSION_SECRET = 'test-secret-for-db-server-0123456789abcdef';
-process.env.YOUTUBE_OEMBED_URL = 'http://127.0.0.1:4931/oembed'; // a fake YouTube oEmbed, started below
+const OEMBED_PORT = port(4931);
+process.env.YOUTUBE_OEMBED_URL = 'http://127.0.0.1:' + OEMBED_PORT + '/oembed'; // a fake YouTube oEmbed, started below
 const http = require('http');
 const assert = require('assert');
 const App = require('../server.js');
@@ -159,7 +161,7 @@ function req(method, p, body, headers = {}) {
     r.writeHead(200, { 'Content-Type': 'application/json' });
     r.end(JSON.stringify({ title: 'Radiohead - Creep (Official Video)', author_name: 'Radiohead', type: 'video' }));
   });
-  await new Promise((res) => fake.listen(4931, '127.0.0.1', res));
+  await new Promise((res) => fake.listen(OEMBED_PORT, '127.0.0.1', res));
   const titles = await req('GET', `/api/rooms/${code}/host/youtube-titles?ids=XFkzRNyygfk,privateVid1,flakyVideo1,bad,XFkzRNyygfk`, undefined, { 'x-host-key': hostKey });
   assert.strictEqual(titles.status, 200);
   assert.deepStrictEqual(titles.json.videos, { XFkzRNyygfk: { title: 'Radiohead - Creep (Official Video)', channel: 'Radiohead' }, privateVid1: null, flakyVideo1: null });

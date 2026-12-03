@@ -1,11 +1,12 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // The request form end to end, against the real server and a fake Deezer: one search box, a top artist, "See songs" for an artist
 // and for an album (whose ids the browser sends encoded, "dz%3A7"), and choosing a song sends the request.
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const APP_PORT = 4941, DZ_PORT = 4942, APP = 'http://127.0.0.1:' + APP_PORT;
+const APP_PORT = port(4941), DZ_PORT = port(4942), APP = 'http://127.0.0.1:' + APP_PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
@@ -24,7 +25,7 @@ const dz = http.createServer((req, res) => {
 
 (async () => {
   await new Promise((r) => dz.listen(DZ_PORT, '127.0.0.1', r));
-  const env = Object.assign({}, process.env, { PORT: APP_PORT, DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'rb-browse-')), DEEZER_API_BASE: 'http://127.0.0.1:' + DZ_PORT });
+  const env = Object.assign({}, process.env, { PORT: APP_PORT, SETTLE_DEFAULT_S: '0', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'rb-browse-')), DEEZER_API_BASE: 'http://127.0.0.1:' + DZ_PORT });
   delete env.DATABASE_URL; delete env.MUSICBRAINZ_SEARCH_DISABLED;
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env, stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');

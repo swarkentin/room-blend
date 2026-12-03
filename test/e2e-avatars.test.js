@@ -1,17 +1,18 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // TV / cast view avatars in a real browser: one per guest, a stats card on hover, calm movement, and clear of the QR code.
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const PORT = 4903, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4903), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 const intersects = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-av-'));
-  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, DATA_DIR: tmp }), stdio: ['ignore', 'ignore', 'inherit'] });
+  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, SETTLE_DEFAULT_S: '0', DATA_DIR: tmp }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch(); const errors = [];
   try {
@@ -23,7 +24,9 @@ const intersects = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y <
     await host.route(/^https:\/\//, (r) => r.abort());
     await host.goto(APP); await host.click('#start-room'); await host.waitForURL(/\/host\/[A-Z0-9]{5}$/);
     const code = host.url().split('/').pop();
-    await host.evaluate((c) => fetch('/api/rooms/' + c + '/host/opts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settle: 0 }) }), code);
+    // The host key is required: without it the request was refused and every guest waited out the 4 s arrival delay.
+    const optsStatus = await host.evaluate((c) => fetch('/api/rooms/' + c + '/host/opts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-host-key': localStorage.getItem('rb-host-' + c) }, body: JSON.stringify({ settle: 0 }) }).then((r) => r.status), code);
+    assert.strictEqual(optsStatus, 200, 'host options should apply');
     await host.click('#tv-mode');
     assert.ok(await host.locator('#tv-cast-avatars').isHidden()); ok('no avatar stage while the room is empty');
 

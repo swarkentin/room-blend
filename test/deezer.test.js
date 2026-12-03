@@ -51,12 +51,16 @@ const track = (id, title, artist, albumId, album) => ({ id, title, title_short: 
   }
 
   {
-    let calls = 0;
-    const dz = createClient({ fetchImpl: async () => { calls++; return reply({ error: { type: 'Exception', message: 'Quota limit exceeded', code: 4 } }); } });
+    // A fake clock: the hold-back is checked without sleeping through a real five-second window.
+    let calls = 0, clock = 0;
+    const dz = createClient({ now: () => clock, maxWaitMs: 1000, fetchImpl: async () => { calls++; return reply({ error: { type: 'Exception', message: 'Quota limit exceeded', code: 4 } }); } });
     await assert.rejects(dz.search('anything', 'someone'), /Deezer error 4: Quota limit exceeded/);
-    await assert.rejects(dz.search('other', 'someone', {}), /waited too long|Deezer error/);
-    ok('Deezer errors sent with HTTP 200 are failures, and a quota error holds requests back');
-    assert.ok(calls <= 2);
+    await assert.rejects(dz.search('other', 'someone', {}), /waited too long/);
+    assert.strictEqual(calls, 1, 'nothing is sent while the quota hold lasts');
+    clock = 5001;
+    await assert.rejects(dz.search('later', 'someone', {}), /Deezer error 4/);
+    assert.strictEqual(calls, 2, 'requests resume once the window has passed');
+    ok('Deezer errors sent with HTTP 200 are failures, and a quota error holds requests back for a window');
   }
 
   {

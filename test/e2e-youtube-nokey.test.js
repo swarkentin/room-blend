@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // YouTube with no Google key: the host starts at once, the room chooses only songs whose video is known, songs other rooms
 // confirmed are offered, and a pasted YouTube playlist (listed by the player, named through oEmbed) plays by its own videos.
 // A fake YouTube (player script and oEmbed) and an in-memory database stand in for the real ones.
@@ -6,7 +7,7 @@ const http = require('http'), os = require('os'), path = require('path'), fs = r
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const APP_PORT = 4921, YT_PORT = 4922, APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT;
+const APP_PORT = port(4921), YT_PORT = port(4922), APP = 'http://127.0.0.1:' + APP_PORT, YT = 'http://127.0.0.1:' + YT_PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
@@ -48,7 +49,7 @@ const yt = http.createServer((req, res) => {
 (async () => {
   await new Promise((r) => yt.listen(YT_PORT, '127.0.0.1', r));
   const env = Object.assign({}, process.env, {
-    PORT: APP_PORT, SPOTIFY_CLIENT_ID: '', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'rb-nokey-')), DATABASE_URL: 'memory://e2e-nokey',
+    PORT: APP_PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: '', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'rb-nokey-')), DATABASE_URL: 'memory://e2e-nokey',
     SESSION_SECRET: 'test-secret-for-nokey-0123456789abcdef', YOUTUBE_API_BASE: YT + '/youtube/v3', YOUTUBE_IFRAME_URL: YT + '/iframe_api',
     YOUTUBE_OEMBED_URL: YT + '/oembed', MUSICBRAINZ_SEARCH_DISABLED: '1',
   });
