@@ -357,6 +357,53 @@
       u.editing = null; await openPlaylist(next);
     });
 
+    // ---------- saving songs from elsewhere: Now playing, the TV view and the Played list (public/savesong.js) ----------
+    // A playlist open in the editor takes the songs there, so they save with whatever else is being changed; any other one is
+    // added to on the server, so a save never overwrites edits.
+    function openId() { return u.editing ? (u.editing.id || null) : undefined; }
+    u.targets = async function () {
+      await u.loaded;
+      var r = roomPl(), out = [], playing = function (p) { return !!r && isRoomPl(p) && use() === 'playlist'; };
+      var mine = function (p) { if (openId() !== (p.id || null)) return p; var e = editor.get(); return Object.assign({}, p, { name: e.name, count: e.songs.length }); };
+      if (u.signedIn) {
+        if (r && !r.id) out.push(mine({ id: null, name: r.name, count: r.count, roomOnly: true }));
+        u.library.forEach(function (p) { out.push(mine({ id: p.id, name: p.name, count: p.count })); });
+      } else out.push(mine(r ? { id: null, name: r.name, count: r.count, roomOnly: true } : { id: null, name: 'This room’s playlist', count: 0, roomOnly: true }));
+      out.forEach(function (p) { p.playing = playing(p); });
+      return { signedIn: u.signedIn, canCreate: u.signedIn, list: out };
+    };
+    u.addSongs = async function (id, list) {
+      id = id || null;
+      if (openId() === id) {
+        var n = editor.add(list), name = editor.get().name;
+        if (!n) return { ok: true, added: 0, name: name, full: editor.get().songs.length >= 500 };
+        var ok = await flushPlaylist();
+        return ok ? { ok: true, added: n, name: name } : { ok: false, error: 'Could not save. Check the connection.' };
+      }
+      if (id) {
+        var r = await http('POST', '/api/me/playlists/' + encodeURIComponent(id) + '/songs', { songs: list });
+        if (!r.ok) return { ok: false, error: (r.data && r.data.error) || 'Could not save to that playlist.' };
+        var pl = r.data.playlist;
+        u.library.forEach(function (p) { if (p.id === id) p.count = pl.songs.length; });
+        if (r.data.added && isRoomPl({ id: id }) && roomPl()) await setRoomPlaylist(pl, false); // the copy playing here gets the songs too
+        renderLibrary();
+        return { ok: true, added: r.data.added, name: pl.name, full: r.data.full };
+      }
+      var h = await http('POST', '/api/rooms/' + H.code + '/host/playlist-songs', { songs: list }, H.headers);
+      if (!h.ok) return { ok: false, error: (h.data && h.data.error) || 'Could not save to this room’s playlist.' };
+      return { ok: true, added: h.data.added, name: h.data.name, full: h.data.full };
+    };
+    u.newPlaylist = async function (name, list) {
+      await u.loaded;
+      if (!u.signedIn) return { ok: false, error: 'Sign in to keep more than one playlist.' };
+      var r = await http('POST', '/api/me/playlists', { name: name, songs: list });
+      if (!r.ok) return { ok: false, error: (r.data && r.data.error) || 'Could not make a new playlist.' };
+      var pl = r.data.playlist;
+      u.library.unshift({ id: pl.id, name: pl.name, count: pl.count });
+      renderLibrary();
+      return { ok: true, id: pl.id, added: pl.count, name: pl.name };
+    };
+
     u.sync = function () {
       var h = state.house;
       var c = !h.enabled ? 'off' : h.use === 'playlist' ? 'playlist' : 'style';
@@ -380,7 +427,7 @@
       renderFound(); showSections();
     };
     rebuildPicker([]); renderArtists(); radios.off.checked = true; showSections();
-    loadLibrary().then(function () {
+    u.loaded = loadLibrary().then(function () {
       if (u.editing) return;
       // Open what the room plays; a signed-in host with nothing set yet starts on their newest playlist.
       openPlaylist(roomPl() ? roomPl().id : u.signedIn && u.library.length ? u.library[0].id : null);
@@ -400,5 +447,11 @@
   }
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
   scan();
-  window.RoomBlendHouse = { update: function (st) { state = st; scan(); sync(); }, explain: explain };
+  window.RoomBlendHouse = {
+    update: function (st) { state = st; scan(); sync(); }, explain: explain,
+    // For "Save to playlist" (public/savesong.js): where a song can go, and saving it there.
+    targets: function () { return ui ? ui.targets() : Promise.resolve(null); },
+    addSongs: function (id, songs) { return ui ? ui.addSongs(id, songs) : Promise.resolve({ ok: false, error: 'Playlists are still loading.' }); },
+    newPlaylist: function (name, songs) { return ui ? ui.newPlaylist(name, songs) : Promise.resolve({ ok: false, error: 'Playlists are still loading.' }); },
+  };
 })();

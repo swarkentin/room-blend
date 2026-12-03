@@ -11,12 +11,13 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  var TAB_NAMES = { queue: 'Up next', music: 'Music', guests: 'Guests', settings: 'Settings' };
+  var TAB_NAMES = { queue: 'Up next', played: 'Played', music: 'Music', guests: 'Guests', settings: 'Settings' };
 
   // Other words for a place, keyed by the folded start of its label. Matching on any of them finds it.
   var KEYWORDS = {
     'up next': 'queue playlist coming songs order',
     'jukebox requests': 'request add song queue',
+    'played': 'history heard earlier last 24 hours replay again save',
     'music': 'source player',
     'music source': 'spotify youtube apple local files subsonic navidrome jellyfin provider player connect',
     'house music': 'background default style genre mood era when empty idle',

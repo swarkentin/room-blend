@@ -617,6 +617,7 @@
         '<div class="host-main">' +
           '<div class="host-tabbar"><nav class="host-tabs" role="tablist" aria-label="Host controls">' +
             '<button type="button" role="tab" id="tabbtn-queue" data-tab="queue" aria-controls="tab-queue">Up next<span class="tab-count" id="tabcount-queue"></span></button>' +
+            '<button type="button" role="tab" id="tabbtn-played" data-tab="played" aria-controls="tab-played">Played</button>' +
             '<button type="button" role="tab" id="tabbtn-music" data-tab="music" aria-controls="tab-music">Music</button>' +
             '<button type="button" role="tab" id="tabbtn-guests" data-tab="guests" aria-controls="tab-guests">Guests<span class="tab-count" id="tabcount-guests"></span></button>' +
             '<button type="button" role="tab" id="tabbtn-settings" data-tab="settings" aria-controls="tab-settings">Settings</button>' +
@@ -626,6 +627,7 @@
           '<div class="panel up-next-panel"><div class="sec-h"><h2>Up next</h2><span class="meta"><span id="q-meta"></span> <button class="btn small" type="button" id="copy-queue">Copy list</button></span></div>' +
           '<p class="overlap" id="overlap"></p><ol class="queue" id="queue"></ol></div>' +
           '</section>' +
+          '<section class="tabpanel tab-played" id="tab-played" role="tabpanel" aria-labelledby="tabbtn-played" hidden><div id="played-mount"></div></section>' +
           '<section class="tabpanel tab-music" id="tab-music" role="tabpanel" aria-labelledby="tabbtn-music" hidden>' +
             '<div id="house-mount"></div>' +
             '<div id="sp-music"></div>' +
@@ -667,8 +669,8 @@
         '</div>' +
       '</main>';
 
-    // ---- tabs: Up next / Music / Guests / Settings. The Now playing column beside them never moves, so a video in it keeps playing. ----
-    var TABS = ['queue', 'music', 'guests', 'settings'];
+    // ---- tabs: Up next / Played / Music / Guests / Settings. The Now playing column beside them never moves, so a video in it keeps playing. ----
+    var TABS = ['queue', 'played', 'music', 'guests', 'settings'];
     function showTab(name, focus) {
       if (TABS.indexOf(name) < 0) name = 'queue';
       TABS.forEach(function (t) {
@@ -688,6 +690,19 @@
     var savedTab = null; try { savedTab = sessionStorage.getItem('rb-tab-' + code); } catch (e) { /* ignore */ }
     showTab(savedTab || 'queue');
     window.RoomBlendTabs = { show: showTab };
+
+    // ---- "Save to playlist" for the song playing now: in the Now playing box, and (subtly) in the TV view's bottom bar. ----
+    var SV = window.RoomBlendSave;
+    function nowSong() {
+      var n = S.st && S.st.now; if (!n || !SV) return [];
+      var t = n.track, here = S.playing === t.id, yt = null, media = null;
+      try { yt = here && S.prov && S.prov.nowVideo ? S.prov.nowVideo() : null; } catch (e) { /* ignore */ }
+      try { media = here && S.prov && S.prov.progress ? S.prov.progress() : null; } catch (e) { /* ignore */ }
+      var song = SV.songOf({ title: t.title, artist: t.artist, yt: yt || t.yt, artwork: t.artwork, duration: media && media.duration, genres: t.genres });
+      return song ? [song] : [];
+    }
+    var nowSave = SV ? SV.create({ id: 'now-save', label: '+ Save to playlist', songs: nowSong }) : null;
+    if (nowSave) wrap.querySelector('#now .controls').appendChild(nowSave.el);
 
     // The TV / cast view: a full-screen jukebox display. Backgrounds come from CastScenes (public/castscenes.js).
     var tvCastView = h('div', { class: 'tv-cast', id: 'tv-cast-view', hidden: 'hidden' }, [
@@ -806,6 +821,11 @@
     $('tv-cast-guests-btn').addEventListener('click', function () { setAvatars(!avatarsOn); });
     setAvatars(avatarsOn);
     $('tv-cast-next-btn').addEventListener('click', function () { post('advance'); });
+    // Saving from the TV view: a quiet button in the bar that fades with the others. The bar stays while its menu is open.
+    var castSave = SV ? SV.create({ id: 'tv-cast-save', label: '+ Save', cls: 'tv-cast-next-btn tv-cast-save', up: true, align: 'right', songs: nowSong,
+      onOpen: function () { castSaveOpen = true; wakeCastControls(); }, onClose: function () { castSaveOpen = false; wakeCastControls(); } }) : null;
+    var castSaveOpen = false;
+    if (castSave) tvCastView.querySelector('.tv-cast-controls').prepend(castSave.el);
     window.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && document.body.classList.contains('tv-cast-mode')) {
         e.preventDefault(); setTvMode(false);
@@ -850,6 +870,7 @@
     var controlsTimer = null;
     function wakeCastControls() {
       tvCastView.classList.add('is-awake'); clearTimeout(controlsTimer);
+      if (castSaveOpen) return; // stays up while the host picks a playlist
       controlsTimer = setTimeout(function () { tvCastView.classList.remove('is-awake'); }, 3500);
     }
     ['pointermove', 'pointerdown', 'keydown'].forEach(function (ev) { tvCastView.addEventListener(ev, wakeCastControls); });
@@ -1212,7 +1233,7 @@
     // known once it plays, so look for a few seconds and move on if it is over the limit.
     function skipIfTooLong(P, track) {
       var M = window.Match, tries = 0;
-      if (!M || !P.progress) return;
+      if (!M || !P.progress) { reportPlayed(P, track, 0); return; }
       (function look() {
         if (S.playing !== track.id) return;
         var media = null; try { media = P.progress(); } catch (e) { /* ignore */ }
@@ -1222,7 +1243,13 @@
           S.status = '"' + track.title + '" runs ' + Math.round(len / 60) + ' minutes, too long for the jukebox, so it was skipped.';
           renderSource(); post('player', { event: 'unplayable', reason: 'too-long', trackId: track.id });
         } else if (!(len > 0) && ++tries < 10) setTimeout(look, 1000);
+        else reportPlayed(P, track, len);
       })();
+    }
+    // Tell the room which video is playing for this song and how long it runs, so the Played list can save or replay it as heard.
+    function reportPlayed(P, track, len) {
+      var yt = null; try { yt = P.nowVideo ? P.nowVideo() : null; } catch (e) { /* ignore */ }
+      if (yt || len > 0) post('player', { event: 'video', trackId: track.id, yt: yt || undefined, duration: len > 0 ? Math.round(len) : undefined });
     }
 
     // Genres the guests picked (broad picks spread out), so a search can prefer songs two of them can share.
@@ -1331,6 +1358,9 @@
         $('btn-pause').textContent = S.paused ? 'Resume' : 'Pause';
       }
       if (window.RoomBlendHouse) window.RoomBlendHouse.update(st);
+      if (window.RoomBlendPlayed) window.RoomBlendPlayed.update(st);
+      if (nowSave) nowSave.refresh();
+      if (castSave) castSave.refresh();
       renderNext(st);
       refreshIfSafe();
       saveSnap(code, st);

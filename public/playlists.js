@@ -160,6 +160,8 @@
 
     u.el = body;
     u.stopPreview = stopPreview;
+    // Add songs from elsewhere (Now playing, the Played list): reported as a change, so they save with the rest. Returns how many were new.
+    u.add = function (songs) { return add((songs || []).map(forSaving)); };
     // The playlist being edited: {id, name, songs}. songs is empty for a new one.
     u.get = function () {
       var name = nameInput.value.replace(/\s+/g, ' ').trim() || 'House playlist';

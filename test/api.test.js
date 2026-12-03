@@ -2,7 +2,7 @@
 // Server API tests: rooms, guests, host controls, SSE, auth, limits. No network beyond localhost.
 const http = require('http');
 const assert = require('assert');
-const { server } = require('../server.js');
+const { server, rooms } = require('../server.js');
 const { GENRES } = require('../lib/engine.js');
 const GenreMap = require('../public/genremap.js');
 
@@ -262,6 +262,24 @@ function sse(path) {
   assert.strictEqual(rc.status, 200); assert.strictEqual(rc.json.source, 'live');
   assert.ok(rc.json.recap.songs >= 1 && Array.isArray(rc.json.recap.genres)); assert.strictEqual((await req('GET', `/api/rooms/${code}/host/recap`)).status, 401);
   ok('the host recap summarises the live room, and only for the host');
+
+  // the Played list: what played in the last day, with the video the host's player reported, for the host only
+  const before = (await req('GET', `/api/rooms/${code}/host/played`, undefined, H)).json;
+  assert.ok(before.played.length >= 1 && before.hours === 24); assert.strictEqual((await req('GET', `/api/rooms/${code}/host/played`)).status, 401);
+  const top = rooms.get(code).history.slice(-1)[0];
+  assert.strictEqual((await req('POST', `/api/rooms/${code}/host/player`, { event: 'video', trackId: top.track.id, yt: 'XFkzRNyygfk', duration: 241 }, H)).status, 200);
+  const pv = (await req('GET', `/api/rooms/${code}/host/played?hours=24`, undefined, H)).json.played[0];
+  assert.deepStrictEqual([pv.title, pv.yt, pv.duration], [top.track.title, 'XFkzRNyygfk', 241]);
+  ok('the host\'s Played list shows the last day of songs, newest first, with the video each played as');
+  const ps = await req('POST', `/api/rooms/${code}/host/playlist-songs`, { songs: [{ title: pv.title, artist: pv.artist, yt: pv.yt }] }, H);
+  assert.strictEqual(ps.status, 200); assert.strictEqual(ps.json.added, 1);
+  assert.strictEqual((await req('POST', `/api/rooms/${code}/host/playlist-songs`, { songs: [{ title: pv.title, artist: pv.artist }] }, H)).json.added, 0);
+  assert.strictEqual((await req('POST', `/api/rooms/${code}/host/playlist-songs`, { songs: [] }, H)).status, 400);
+  assert.strictEqual((await req('POST', `/api/rooms/${code}/host/playlist-songs`, { songs: [{ title: 'X', artist: 'Y' }] })).status, 401);
+  const kept = (await req('GET', `/api/rooms/${code}/host/house`, undefined, H)).json.house;
+  assert.strictEqual(kept.playlist.songs[0].yt, 'XFkzRNyygfk'); assert.strictEqual(kept.enabled, false, 'saving a song does not start house music');
+  await req('POST', `/api/rooms/${code}/host/house`, { playlist: null }, H);
+  ok('a played song saves to the room\'s playlist once, without changing what the room plays');
 
   // multi-tenant: rooms are isolated
   const mk2 = (await req('POST', '/api/rooms')).json;

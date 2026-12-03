@@ -1220,3 +1220,42 @@ a.btn.primary { color: var(--on-primary, #fff); }
 @keyframes goto-flash { 0%, 55% { outline-color: var(--ink); } 100% { outline-color: transparent; } }
 @media (max-width: 640px) { .goto-word, .goto-btn kbd { display: none; } .goto-pop { width: auto; left: 0; } }
 @media (hover: none) { .goto-btn kbd { display: none; } }
+
+/* "Save to playlist" (public/savesong.js): a button with a small menu of the host's playlists. */
+.save-wrap { position: relative; display: inline-flex; align-items: center; gap: 8px; }
+.save-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: max-content; min-width: 230px; max-width: min(320px, 86vw); max-height: 320px; overflow: auto;
+  padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgba(0,0,0,.2); text-align: left; }
+.save-menu[hidden] { display: none; }
+.save-wrap.right .save-menu { left: auto; right: 0; }
+.save-wrap.up .save-menu { top: auto; bottom: calc(100% + 8px); }
+.save-head { margin: 4px 8px 6px; font-size: 12px; color: var(--muted); }
+.save-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.save-item:hover, .save-item:focus-visible { background: var(--soft); outline: none; }
+.save-item[disabled] { opacity: .5; cursor: default; }
+.save-name { font-weight: 600; }
+.save-meta { font-size: 12px; color: var(--muted); }
+.save-create { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; font-weight: 600; color: var(--muted); }
+.save-new { display: flex; gap: 6px; padding: 6px; }
+.save-new input { flex: 1; min-width: 0; }
+.save-note { font-size: 13px; color: var(--muted); }
+.save-note:empty { display: none; }
+/* On the dark Now playing card and the TV view the menu is dark too. */
+.now .save-menu, .tv-cast .save-menu { border-color: #3a4352; background: #1b212b; color: #f2f4f7; }
+.now .save-head, .now .save-meta, .now .save-create, .tv-cast .save-head, .tv-cast .save-meta, .tv-cast .save-create { color: #a9b1bd; }
+.now .save-item:hover, .now .save-item:focus-visible, .tv-cast .save-item:hover, .tv-cast .save-item:focus-visible { background: rgba(255,255,255,.09); }
+.now .save-create, .tv-cast .save-create { border-top-color: #3a4352; }
+/* The TV view's save button is quiet: it fades with the rest of the bar, and its note floats above it. */
+.tv-cast-save { opacity: .85; }
+.tv-cast-controls:has(.save-menu:not([hidden])) { opacity: 1; }
+.tv-cast-controls .save-note { position: absolute; right: 0; bottom: calc(100% + 8px); white-space: nowrap; color: #f3f6fb; text-shadow: 0 1px 6px rgba(0,0,0,.7); }
+
+/* The Played tab: the last 24 hours of songs, each with Play again and Save. */
+.played-tools { display: flex; gap: 8px; align-items: center; margin: 10px 0 6px; }
+.played-tools input { flex: 1; min-width: 0; }
+.played-status { min-height: 1.2em; margin: 4px 0 8px; }
+.played-list { list-style: none; margin: 0; padding: 0; }
+.played-list > li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.played-list > li.empty { padding: 18px 0; }
+.played-list .sr-row { flex-wrap: wrap; }
+.played-list .sr-text { flex: 1 1 200px; }
+.played-list .sr-meta { white-space: normal; }
