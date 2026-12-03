@@ -165,11 +165,26 @@ module.exports = async function contract(store, ok) {
   assert.deepStrictEqual((await store.listPlaylists('user-a')).map((p) => p.id), [second.id]);
   ok('house playlists: saved per account, listed newest first, private to their owner, deleted');
 
+  // ----- shared genre pages -----
+  const page1 = [{ title: 'Time', artist: 'Hans Zimmer', id: 'spotify:track:' + 'a'.repeat(22), genres: ['soundtrack'] }];
+  assert.strictEqual(await store.getGenrePage('spotify', 'soundtrack', 1, now), undefined);
+  assert.strictEqual(await store.putGenrePage('spotify', 'soundtrack', 1, page1, 'room-a', 10 * DAY, now), true);
+  assert.deepStrictEqual(await store.getGenrePage('spotify', 'soundtrack', 1, now + 1), page1);
+  assert.strictEqual(await store.putGenrePage('spotify', 'soundtrack', 1, [{ ...page1[0], title: 'Spam' }], 'room-b', 10 * DAY, now + 2), false, 'a live page is never replaced');
+  assert.strictEqual((await store.getGenrePage('spotify', 'soundtrack', 1, now + 3))[0].title, 'Time');
+  assert.strictEqual(await store.getGenrePage('youtube', 'soundtrack', 1, now), undefined, 'pages are per music service');
+  assert.strictEqual(await store.putGenrePage('spotify', 'soundtrack', 2, [], 'room-a', 10 * DAY, now), true);
+  assert.deepStrictEqual(await store.getGenrePage('spotify', 'soundtrack', 2, now), [], 'an empty page (the genre ran out) is kept too');
+  assert.strictEqual(await store.getGenrePage('spotify', 'soundtrack', 1, now + 11 * DAY), undefined, 'pages expire');
+  assert.strictEqual(await store.putGenrePage('spotify', 'soundtrack', 1, [{ ...page1[0], title: 'Fresh' }], 'room-c', 10 * DAY, now + 11 * DAY), true, 'an expired page is found again');
+  assert.strictEqual((await store.getGenrePage('spotify', 'soundtrack', 1, now + 11 * DAY))[0].title, 'Fresh');
+  ok('genre pages: shared per service, first answer stands until it expires, empty pages kept');
+
   // ----- housekeeping -----
   const before = await store.stats(2, now + 5);
   assert.ok(before.ratedVideos >= 5 && before.playVotes >= 8 && before.confirmedLookups >= 1 && before.lookupsWithVotes >= 3, JSON.stringify(before));
   await store.sweep(now + 40 * DAY);
-  assert.deepStrictEqual(await store.stats(2, now + 5), { ...before, artists: 1 }, 'recent votes stay (expired artist answers go)');
+  assert.deepStrictEqual(await store.stats(2, now + 5), { ...before, artists: 1, genrePages: 0 }, 'recent votes stay (expired artist answers and genre pages go)');
   assert.ok((await store.getPlays('hash-a')).length === 3, 'play logs outlive vote retention');
   await store.sweep(now + 300 * DAY);
   const late = await store.stats(2, now + 300 * DAY);

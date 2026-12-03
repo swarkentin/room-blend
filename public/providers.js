@@ -164,6 +164,7 @@
       canExtras: function () { return !!(SP.clientId() && SP.connected()); },
       pool: true, // the room's songs come from Spotify's own genre search; the built-in list is only a fallback
       extras: function (genre, partners) { return SP.searchGenre(genre, partners); },
+      morePages: function (genre, page) { return SP.searchGenrePage(genre, page); }, // a deeper page when a genre runs low
       artistTracks: function (name, genre) { return SP.searchArtist(name, genre); },
     };
     return p;

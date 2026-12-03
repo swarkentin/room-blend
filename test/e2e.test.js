@@ -219,6 +219,13 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
     const newTrackSearches = log.searches.filter((q) => q.startsWith('track:')).length - searchesBefore;
     assert.ok(!log.searches.some((q) => q.startsWith('track:') && /Pool Song/.test(q))); ok('playing it needed no title lookup');
 
+    // ---- a deeper page of a genre, for a room running low: the genre's own name, read past the first search ----
+    const deepFrom = log.genreQueries.length;
+    const deep = await host.evaluate(() => window.Providers.get('spotify').morePages('rock', 1));
+    assert.deepStrictEqual(log.genreQueries.slice(deepFrom), ['genre:"rock"@30', 'genre:"rock"@40', 'genre:"rock"@50']);
+    assert.strictEqual(deep.length, 30); assert.ok(deep.every((t) => /^spotify:track:pool/.test(t.id) && t.genres.join() === 'rock'));
+    ok('page 1 of a genre reads Spotify\'s results 30 to 59 for the genre\'s own name, tagged with that genre');
+
     // ---- a guest names an artist the room's songs do not have: Spotify is searched for that artist ----
     await g1.locator('details:has(#gv-picks) > summary').click();
     await g1.fill('#gv-picks #gv-q', 'Zed Obscure');

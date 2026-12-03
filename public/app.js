@@ -1312,6 +1312,13 @@
         // Prefer genres requested by more people; preserve server order as a stable tie-break.
         tasks.push({ type: 'genre', key: genre, genre: genre, score: 100 + fans * 10 - index / 1000 });
       });
+      // Deeper pages of genres the room is running out of (no other room had found them yet). Below every first search.
+      (st.wantMore || []).forEach(function (w) {
+        var key = 'more:' + w.genre + ':' + w.page;
+        if (!P.morePages || S.tried[key]) return;
+        var fans = guests.filter(function (g) { return expandedPicks(g).indexOf(w.genre) >= 0; }).length;
+        tasks.push({ type: 'more', key: key, genre: w.genre, page: w.page, score: 50 + fans * 10 });
+      });
       if (!tasks.length) return;
       tasks.sort(function (a, b) { return b.score - a.score; });
       var task = tasks[0];
@@ -1328,6 +1335,12 @@
           try { found = await P.artistTracks(task.artist.name, task.artist.genre) || []; } catch (e) { found = []; }
           await post('extras', { genre: task.artist.genre, artist: task.artist.name, tracks: found, pool: false, source: P.id });
           dateSongs(P, found);
+        } else if (task.type === 'more') {
+          var more = null;
+          try { more = await P.morePages(task.genre, task.page); } catch (e) { more = null; }
+          // A failed search says nothing about the genre: it is tried again later (another pass, or another room) instead.
+          if (Array.isArray(more)) { await post('extras', { genre: task.genre, page: task.page, tracks: more, pool: true, source: P.id }); dateSongs(P, more); }
+          else setTimeout(function () { delete S.tried[task.key]; }, 120000);
         } else {
           var tracks = [];
           try { tracks = await P.extras(task.genre, partnersOf(st)) || []; } catch (e) { tracks = []; }

@@ -82,7 +82,7 @@ const yt = http.createServer((req, res) => {
     const q = u.searchParams.get('q'); log.plSearches.push(q);
     if (poolOn && q === 'Zed Obscure greatest hits songs') return send(200, 'application/json', JSON.stringify({ items: [{ id: { playlistId: 'PLzed' }, snippet: { title: 'Zed Obscure Greatest Hits' } }] }));
     if (poolOn && q === 'blues songs') return send(200, 'application/json', JSON.stringify({ items: [{ id: { playlistId: 'PLsmall' }, snippet: { title: 'Blues Songs' } }] }));
-    if (poolOn && (q === 'jazz songs' || q === 'gospel blues songs')) return send(200, 'application/json', JSON.stringify({ items: [{ id: { playlistId: 'PLjazz' }, snippet: { title: 'Best Jazz Songs' } }] }));
+    if (poolOn && (q === 'jazz songs' || q === 'gospel blues songs')) return send(200, 'application/json', JSON.stringify({ items: [{ id: { playlistId: 'PLjazz' }, snippet: { title: 'Best Jazz Songs' } }, { id: { playlistId: 'PLjazz2' }, snippet: { title: 'More Jazz Songs' } }] }));
     return send(200, 'application/json', JSON.stringify({ items: [] }));
   }
   if (u.pathname === '/youtube/v3/playlistItems') { log.plItems++; const id = u.searchParams.get('playlistId'); return send(200, 'application/json', JSON.stringify({ items: id === 'UU' + CHAN.slice(2) ? CITEMS : id === 'PLzed' ? ZITEMS : id === 'PLsmall' ? SMALLITEMS : PLITEMS })); }
@@ -273,6 +273,17 @@ const yt = http.createServer((req, res) => {
     for (let i = 0; i < 8 && !(await host.evaluate(() => window.__ytLog.some((v) => /^pl/.test(v)))); i++) { await host.click('#btn-next'); await new Promise((r) => setTimeout(r, 900)); }
     assert.ok(await host.evaluate(() => window.__ytLog.some((v) => /^pl/.test(v)))); ok('a playlist song is loaded straight into the player by its video id: ' + (await host.evaluate(() => window.__ytLog.filter((v) => /^pl/.test(v))[0])));
     assert.ok(!log.searches.slice(searchesBefore).some((q) => /Pool Tune|Take Five|Feeling Good|So What/.test(q))); ok('it needed no title search');
+    // ---- deeper pages of a genre: the next playlist the genre's search finds, one search for every page ----
+    const deepStart = log.plSearches.length;
+    const page1 = await host.evaluate(async () => window.Providers.get('youtube').morePages('jazz', 1));
+    const page2 = await host.evaluate(async () => window.Providers.get('youtube').morePages('jazz', 2));
+    assert.ok(page1.length > 0 && page1.every((t) => /^[A-Za-z0-9_-]{11}$/.test(t.id) || /^pl/.test(t.id)) && page1.every((t) => t.genres.join() === 'jazz'));
+    assert.deepStrictEqual(page2, [], 'no third playlist: the genre has run out');
+    assert.ok(log.plSearches.slice(deepStart).length <= 1, 'both pages come from at most one playlist search: ' + JSON.stringify(log.plSearches.slice(deepStart)));
+    const searchesAfter = log.plSearches.length, itemsAfter = log.plItems;
+    await host.evaluate(async () => window.Providers.get('youtube').morePages('jazz', 1));
+    assert.strictEqual(log.plSearches.length, searchesAfter); assert.strictEqual(log.plItems, itemsAfter, 'and a page already read is neither searched nor read again');
+    ok('page 1 of a genre is the next playlist its search found; past the last playlist there are no more pages');
     const fallbackStart = log.plSearches.length;
     const fallbackTracks = await host.evaluate(async () => window.Providers.get('youtube').extras('blues', ['gospel']));
     assert.ok(fallbackTracks.length >= 12); assert.deepStrictEqual(log.plSearches.slice(fallbackStart).filter((q) => /^(blues|gospel blues)/.test(q)), ['blues songs', 'gospel blues songs']); ok('a small first playlist triggers the shared-genre fallback search');
@@ -396,6 +407,9 @@ const yt = http.createServer((req, res) => {
     const crossTabPlayback = await host.evaluate(async () => window.Providers.get('youtube').play({ title: 'Cross tab cached', artist: 'Artist' }));
     assert.strictEqual(crossTabPlayback, true); assert.strictEqual(log.searches.length, beforeCrossTabCache); ok('a song cached by another tab plays without a new video search');
     await host.route('**/api/musicbrainz/artist-genres*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ genres: [{ genre: 'alternative' }, { genre: 'metal' }] }) }));
+    // Background discovery (first searches for the room's genres, deeper pages of genres running low) runs on its own schedule:
+    // let it go quiet first, so this measures only what learning an artist's genres costs.
+    await until(async () => { const n = log.apiRequests; await new Promise((r) => setTimeout(r, 1500)); return log.apiRequests === n; }, 30000, 'discovery idle');
     const quotaBeforeGenreLearning = log.apiRequests;
     const learnedPlayback = await host.evaluate(async () => window.Providers.get('youtube').play({ title: 'Ordinary World', artist: 'RED', nid: 'plA1' }));
     assert.strictEqual(learnedPlayback, true);

@@ -34,6 +34,7 @@ const { createStore } = require('./lib/store');
 const Recap = require('./lib/recap');
 const { createCatalog, voterFor, voterForUser } = require('./lib/ytcatalog');
 const { createAuth } = require('./lib/auth');
+const { createSharedPool } = require('./lib/sharedpool');
 
 const PORT = Number(process.env.PORT || 3000);
 // Changes on every server process start, including deployments that do not provide a commit SHA.
@@ -58,6 +59,8 @@ const store = createStore();
 const USE_DB = store.persistent;
 const catalog = createCatalog({ store, quorum: Number(process.env.CATALOG_QUORUM) || 2 });
 const CATALOG_ON = USE_DB || process.env.CATALOG_MEMORY === '1';
+// Deeper pages of each service's genre searches, found by one room and used by all (lib/sharedpool.js).
+const sharedPool = createSharedPool({ store, log: L });
 let dbReady = !USE_DB; // true once migrations ran and rooms were loaded
 // Accounts (lib/auth.js). Optional, for hosts only. Off unless AUTH_PROVIDER is set. Swappable in tests.
 let auth = createAuth(process.env, L);
@@ -437,7 +440,30 @@ function enrichGuestGenres(code, room, guest) {
   }).finally(() => artistLookups.delete(key));
   return task;
 }
+// A room running low on a genre's songs gets the next page of that genre's search from another room's earlier search when there
+// is one, and otherwise asks its host's browser for it (room.pageAsk, sent as wantMore). One feed at a time per room; each page
+// added notifies the room again, so it keeps taking shared pages until it has enough or reaches one nobody has found yet.
+const feeding = new Set();
+async function feedPages(code) {
+  const room = rooms.get(code);
+  if (!room || feeding.has(code)) return;
+  const want = room.wantMore().filter((w) => !room.pageAsk.has(w.genre + ':' + w.page));
+  if (!want.length) return;
+  feeding.add(code);
+  let changed = false;
+  try {
+    for (const w of want) {
+      const tracks = sharedPool.shareable(room.poolSource) ? await sharedPool.get(room.poolSource, w.genre, w.page) : undefined;
+      if (rooms.get(code) !== room) return;
+      if (tracks !== undefined) { if (room.addPage(w.genre, w.page, tracks, { source: room.poolSource }) >= 0) { L.count('pool.shared_used'); changed = true; } }
+      else { room.pageAsk.add(w.genre + ':' + w.page); room.bump(); changed = true; }
+    }
+  } catch (e) { L.warn('pool.feed_failed', { message: String(e && e.message || e).slice(0, 100) }); } finally { feeding.delete(code); }
+  if (changed) notify(code);
+}
+
 function push(code) {
+  feedPages(code);
   const room = rooms.get(code), set = subs.get(code);
   if (!room || !set) return;
   for (const s of set) {
@@ -1189,6 +1215,16 @@ async function api(req, res, url) {
     }
     else if (act === 'library' && m === 'DELETE') { room.clearLibrary(); }
     else if (act === 'songmeta' && m === 'POST') room.tagSongs(body.songs);
+    else if (act === 'extras' && m === 'POST' && Number.isInteger(body.page) && body.page >= 1) {
+      // A deeper page the room asked the host's browser for. Pages the room did not ask for are ignored, so a host cannot fill
+      // the shared pages with searches nobody needed. A page on a shared service is cleaned and kept for every room.
+      const genre = typeof body.genre === 'string' ? body.genre : '', source = typeof body.source === 'string' ? body.source : '';
+      if (room.pageAsk.has(genre + ':' + body.page) && (!room.poolSource || source === room.poolSource)) {
+        const tracks = Array.isArray(body.tracks) ? body.tracks : [];
+        const shared = sharedPool.shareable(source) ? await sharedPool.put(source, genre, body.page, tracks, room.ownerUserId ? voterForUser(room.ownerUserId) : voterFor(room.code, room.hostKey)) : null;
+        room.addPage(genre, body.page, shared || tracks, { source });
+      }
+    }
     else if (act === 'extras' && m === 'POST') { if (body.reset === true) room.clearExtras(); else room.addExtras(body.genre, body.tracks, { pool: body.pool === true, source: body.source, artist: typeof body.artist === 'string' ? body.artist : undefined }); }
     else if (act === 'reset' && m === 'POST') { L.info('room.reset', { room: L.roomTag(code) }); const fresh = new Room(code, room.hostKey); fresh.opts = { ...room.opts }; fresh.ownerUserId = room.ownerUserId; fresh.version = room.version + 1; rooms.set(code, fresh); subs.get(code)?.forEach((s) => s.res.end()); }
     else return sendJson(res, 404, { error: 'unknown action' });

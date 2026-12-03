@@ -810,6 +810,35 @@
     await poolPut(q.q, out);
     return qualityOrder(out);
   }
+  // Every playlist one search finds for a query, usable ones first (as playlistFor picks them). One search, kept for 30 days.
+  async function playlistsFor(q) {
+    var hit = await cacheGet('pls:' + q);
+    if (Array.isArray(hit)) return hit;
+    var j = await yapi('/search', { part: 'snippet', type: 'playlist', maxResults: 10, q: q + ' songs' }, null, 'discovery');
+    var items = (j.items || []).filter(function (it) { return it && it.id && it.id.playlistId; });
+    var good = items.filter(function (it) { return !/\b(hours?|mix|study|sleep|full albums?)\b/i.test((it.snippet || {}).title || ''); });
+    var ids = good.concat(items.filter(function (it) { return good.indexOf(it) < 0; })).map(function (it) { return it.id.playlistId; });
+    await cachePut('pls:' + q, ids, 'search', 30);
+    return ids;
+  }
+  // A deeper page of a genre (page 1, 2, ...): the next playlist the genre's own search name finds, after the one the room's first
+  // search read. The same for every room, so the server keeps it for other rooms on YouTube (lib/sharedpool.js).
+  // Returns the songs ([] when there are no more playlists), or null when no search is possible or it failed.
+  async function genrePage(genre, page) {
+    if (!apiKey() || page < 1) return null;
+    var q = window.Pools.queries(genre, 1)[0];
+    if (!q) return [];
+    try {
+      var key = q.q + '#' + page, got = await poolGet(key);
+      if (got === undefined) {
+        var pl = (await playlistsFor(q.q))[page];
+        got = pl ? await readPlaylist(pl, function (title, channel) { return parseVideo({ title: title, channel: channel }); }, 5) : [];
+        await poolPut(key, got);
+        got = await qualityOrder(got);
+      }
+      return got.map(function (t) { return { title: t.title, artist: t.artist, id: t.id, genres: q.tags, artwork: artworkFor(t.id) }; });
+    } catch (e) { note = e.message; if (rctx) rctx.status(e.message); return null; }
+  }
   // Share of a named artist's words found in a channel or credit name ("DJ Crocs & Socks" vs "DJ Crocs n Socks" still matches).
   function nameFit(name, other) {
     var M = window.Match, want = M.core(name), have = {};
@@ -1044,6 +1073,7 @@
       } catch (e) { note = e.message; if (rctx) rctx.status(e.message); }
       return qualityOrder(out);
     },
+    morePages: function (genre, page) { return genrePage(genre, page); }, // a deeper page when a genre runs low
     // Era-qualified searches keep decade picks meaningful after the room expands them into genres.
     // Each query is cached like every other playlist, and tags only the genre it actually searched.
     eraTracks: async function (era, genre) {

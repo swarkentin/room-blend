@@ -201,4 +201,37 @@ r = E.buildQueue([person('a', ['halloween']), person('b', ['punk'])], { catalog,
 assert.ok(r.queue.slice(0, 3).every((x) => x.track.genres.includes('halloween')) && !r.queue.some((x) => x.track.genres.includes('christmas'))); ok('Halloween picks bring Halloween songs and not Christmas ones');
 const left = E.buildQueue([person('a', ['pop'])], { catalog, n: 5, seed: 1, keep: E.buildQueue([person('a', ['christmas'])], { catalog, n: 5, seed: 1 }).queue });
 assert.ok(!left.queue.some(isHol)); ok('when the holiday fan leaves, queued holiday songs are dropped');
+
+// A room that has used up its own songs does not fall through to a departed guest's metal (a "focus" room heard Tool).
+{
+  const focus = Array.from({ length: 50 }, (_, i) => ({ id: 'f' + i, title: 'Focus ' + i, artist: 'Composer ' + (i % 3), genres: [['soundtrack', 'ambient', 'post-rock'][i % 3]] }));
+  const left = [
+    ...Array.from({ length: 20 }, (_, i) => ({ id: 'm' + i, title: 'Metal ' + i, artist: 'Band ' + i, genres: ['metal'] })),
+    { id: 'tool', title: 'Schism', artist: 'Tool', genres: ['prog rock', 'metal'] },
+  ];
+  const cat = E.makeCatalog([...focus, ...left]);
+  const host = [person('house', ['focus', 'soundtrack'])];
+  const heard = focus.map((t) => t.id);
+  const offTaste = (q) => q.queue.filter((x) => x.track.id === 'tool' || x.track.id.startsWith('m'));
+  // Every suitable song played (the oldest long enough ago to come round again), three composers all heard lately.
+  const used = E.buildQueue(host, { catalog: cat, n: 5, seed: 3, recentIds: heard, recentArtists: ['Composer 0', 'Composer 1', 'Composer 2'] });
+  assert.strictEqual(used.queue.length, 5);
+  assert.deepStrictEqual(offTaste(used), [], 'no metal: ' + used.queue.map((x) => x.track.title));
+  assert.ok(used.queue.every((x) => !heard.slice(-40).includes(x.track.id)), 'repeats only songs not heard in the last 40');
+  ok('a room out of fresh suitable songs repeats one heard long ago rather than play far-off genres');
+  // Suitable songs all held back by artist spacing: one of them still beats a far-off genre.
+  const spaced = E.buildQueue(host, { catalog: cat, n: 1, seed: 3, recentArtists: ['Composer 0', 'Composer 1', 'Composer 2'] });
+  assert.deepStrictEqual(offTaste(spaced), []);
+  ok('artist spacing does not hand a slot to a far-off genre');
+  // Nothing suitable at all: the room still plays the closest of what it has rather than go quiet.
+  const none = E.buildQueue(host, { catalog: E.makeCatalog(left), n: 3, seed: 3 });
+  assert.strictEqual(none.queue.length, 3);
+  ok('with nothing suitable at all, the room still plays rather than go quiet');
+  // Every artist in the pool heard in the last ten songs: the room once went silent here with dozens of songs unplayed.
+  const few = E.makeCatalog(focus.slice(0, 30));
+  const quiet = E.buildQueue(host, { catalog: few, n: 5, seed: 3, recentIds: heard.slice(0, 9), recentArtists: ['Composer 0', 'Composer 1', 'Composer 2'] });
+  assert.strictEqual(quiet.queue.length, 5);
+  assert.ok(quiet.queue.every((x) => !heard.slice(0, 9).includes(x.track.id)));
+  ok('a pool of a few artists, all heard lately, keeps playing unplayed songs instead of going quiet');
+}
 console.log(n + ' checks passed');
