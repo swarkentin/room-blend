@@ -7,7 +7,7 @@
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./genremap.js'));
   else root.Pools = factory(root.GenreMap);
-})(typeof self !== 'undefined' ? self : this, function (GenreMap) {
+})(globalThis, function (GenreMap) {
   // The name the services use for each of our genres.
   var MAIN = {
     'rock': 'rock', 'classic rock': 'classic rock', 'hard rock': 'hard rock', 'alternative': 'alternative rock', 'indie': 'indie rock', 'grunge': 'grunge',

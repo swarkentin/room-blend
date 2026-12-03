@@ -152,6 +152,27 @@ window.Spotify_ = (function () {
     return out;
   }
 
+  // A deeper page of a genre (page 1, 2, ...): the genre's own search name only, read past what searchGenre already read. These
+  // pages are the same for every room, so the server keeps them for other rooms on Spotify (lib/sharedpool.js).
+  // Returns the songs ([] when Spotify has no more), or null when the search failed and nothing should be concluded.
+  async function searchGenrePage(genre, page) {
+    var M = window.Match, q = window.Pools.queries(genre, 1)[0], out = [], seen = {};
+    if (!q || page < 1 || page > 32) return [];
+    for (var off = page * 30; off < page * 30 + 30 && off < 1000; off += 10) {
+      var r = await api('GET', '/search?type=track&limit=10&offset=' + off + '&market=from_token&q=' + encodeURIComponent('genre:"' + q.q + '"'));
+      if (!r.ok) return out.length ? out : null;
+      var items = r.data && r.data.tracks ? r.data.tracks.items || [] : [];
+      items.forEach(function (t) {
+        if (!t || !t.name || !t.uri || !t.artists || !t.artists[0] || t.is_playable === false || seen[t.uri] || M.isBad(t.name)) return;
+        seen[t.uri] = 1;
+        var images = t.album && t.album.images || [], cover = images.find(function (x) { return x && x.url && x.url.indexOf('https://i.scdn.co/image/') === 0; });
+        out.push({ title: t.name, artist: t.artists[0].name, id: t.uri, genres: q.tags, ...(cover ? { artwork: cover.url } : {}) });
+      });
+      if (items.length < 10) break;
+    }
+    return out;
+  }
+
   // Songs by an artist a guest named, for artists the room's songs do not have. Two pages of Spotify's own search, so every
   // song is playable and keeps its uri. They are tagged with the genre of the guest who named the artist.
   async function searchArtist(name, genre) {
@@ -229,7 +250,7 @@ window.Spotify_ = (function () {
 
   return {
     connected: function () { return !!load(); }, clientId: clientId, ownClient: ownId, setOwnClient: setOwnClient, hasScopes: hasScopes, login: login, handleCallback: handleCallback, logout: logout,
-    api: api, resolveUri: resolveUri, artworkFor: function (track) { var M = window.Match, key = M.words(M.cleanTitle(track.title) + ' ' + M.cleanArtist(track.artist)).join(' '); try { return localStorage.getItem('rb-art2-' + key) || ''; } catch (e) { return ''; } }, searchGenre: searchGenre, searchArtist: searchArtist, topArtistGenres: topArtistGenres,
+    api: api, resolveUri: resolveUri, artworkFor: function (track) { var M = window.Match, key = M.words(M.cleanTitle(track.title) + ' ' + M.cleanArtist(track.artist)).join(' '); try { return localStorage.getItem('rb-art2-' + key) || ''; } catch (e) { return ''; } }, searchGenre: searchGenre, searchGenrePage: searchGenrePage, searchArtist: searchArtist, topArtistGenres: topArtistGenres,
     startPlayer: startPlayer, transfer: transfer, play: play,
     pause: function () { return player && player.pause(); }, resume: function () { return player && player.resume(); },
     progress: function () {
