@@ -310,7 +310,7 @@
     finDots.setAttribute('aria-live', 'polite');
     var padBtns = {}, entered = [], finSent = false, finKey = '';
     DIRS.forEach(function (d) {
-      var b = el('button', 'duel-arrow is-' + d, ARROW[d]); b.type = 'button';
+      var b = el('button', 'duel-arrow is-' + d, ARROW[d]); b.type = 'button'; b.disabled = true;   // enabled only for the winner, during the finish
       b.setAttribute('aria-label', d.charAt(0).toUpperCase() + d.slice(1));
       b.addEventListener('click', function () { press(d); });
       padBtns[d] = b; finPad.appendChild(b);

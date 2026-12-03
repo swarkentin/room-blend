@@ -95,7 +95,7 @@ const SHOTS = process.env.FIGHT_SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursiv
       if (over) break;
       // "Finish them!": the winner's phone shows a pad; punch in the first combo it offers.
       for (const pg of [pa, pb]) {
-        if (finished || !(await pg.locator('.duel-arrow:enabled').count())) continue;
+        if (finished || !(await pg.locator('.duel-finish:not([hidden]) .duel-arrow:enabled').count())) continue;
         assert.match(await host.locator('.tvf-head').innerText(), /FINISH THEM/);
         assert.strictEqual(await host.locator('.tvf-combo').count(), 2);
         assert.strictEqual(await host.locator('.av.is-dazed').count(), 1);
