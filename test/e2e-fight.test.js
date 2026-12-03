@@ -83,7 +83,12 @@ const SHOTS = process.env.FIGHT_SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursiv
     await pb.locator('.duel-incoming .btn.primary').click();
 
     // ---- the fight: avatars walk to the ring and show health ----
-    await until(async () => (await host.locator('.av.in-ring').count()) === 2, 8000, 'both fighters in the ring');
+    await until(async () => (await host.locator('.av.in-ring').count()) === 2, 8000, 'both fighters in the ring').catch(async (e) => {
+      // Say what the TV showed, so a failure here can be told apart from a slow machine.
+      const tv = await host.evaluate(() => ({ head: (document.querySelector('.tvf-head') || {}).textContent, avatars: [...document.querySelectorAll('.av')].map((a) => a.className), stageShown: !!document.querySelector('.av') && document.querySelector('.av').getClientRects().length > 0 }));
+      const phone = await pb.evaluate(() => (document.querySelector('.duel-panel, .duel-incoming') || {}).textContent);
+      throw new Error(e.message + ' ' + JSON.stringify({ tv, phone }));
+    });
     assert.strictEqual(await host.locator('.av.is-fighting .av-hp:visible').count(), 2);
     assert.strictEqual(await host.locator('.av.is-cheering').count(), 1); ok('the fighters take the ring, show health bars, and the other guest cheers');
     await until(async () => (await pa.locator('.duel-move').first().isVisible()) && (await pb.locator('.duel-move').first().isVisible()), 10000, 'pick phase');

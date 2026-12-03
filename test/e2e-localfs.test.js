@@ -93,8 +93,9 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     const t1 = await until(async () => { const t = await nowTitle(); return /^(Rock|Blues|Jazz|Mystery)/.test(t) ? t : ''; }, 12000, 'first song');
     assert.ok(/^Rock/.test(t1), 'a rock fan should hear rock first, got ' + t1); ok('a rock fan is played a rock song: ' + t1);
     assert.ok((await until(playingSrc, 12000, 'audio playing')).startsWith('blob:')); ok('the browser plays the file read through its handle (blob audio, currentTime advancing)');
+    // Waiting for it is the check: like the cast progress bar, it hides for the moment the next 1.5 s test song loads.
     await until(() => host.isVisible('#host-media'), 12000, 'local seek control');
-    assert.strictEqual(await host.isVisible('#host-media'), true); ok('local playback exposes a host-side seek control');
+    ok('local playback exposes a host-side seek control');
     await host.evaluate(() => {
       const seek = document.querySelector('#host-seek');
       seek.value = '0.8';
@@ -120,8 +121,10 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
     ok('a jukebox request for a song in the local library plays the matching local file');
 
     await host.click('#tv-mode');
+    // Waiting for it is the check: the test songs last 1.5 s, and the bar rightly hides for the moment the next file loads,
+    // so asking again a beat later could land in that gap.
     await until(() => host.isVisible('#tv-cast-progress'), 5000, 'cast view local song progress');
-    assert.strictEqual(await host.isVisible('#tv-cast-progress'), true); ok('the cast view shows local song progress and duration');
+    ok('the cast view shows local song progress and duration');
     await host.click('#tv-cast-exit');
 
     // ---- a reload forgets the files but not the folder ----

@@ -63,14 +63,24 @@ const intersects = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y <
     assert.strictEqual(await host.locator('.av .av-trend, .av .av-trend-svg').count(), 0); ok('no mood graph under the names');
     const seen = new Set(); let simultaneous = 0; const avoidSel = ['.tv-cast-join', '#tv-cast-title', '#tv-cast-artist', '#tv-cast-next'];
     await until(async () => {
-      const spots = await host.locator('.av.is-spot').all(); simultaneous = Math.max(simultaneous, spots.length);
-      for (const sp of spots) {
-        const tipEl = sp.locator('.av-tip');
-        if ((await tipEl.evaluate((e) => getComputedStyle(e).visibility)) !== 'visible') continue;   // still fading in
-        const text = await tipEl.innerText(); assert.match(text, /Overall/); assert.doesNotMatch(text, /Own turns|This song/, 'the TV card is one short stat line');
+      // One snapshot of every spotlit card (shown or not, its text, where it is) and of the text it must avoid. Separate reads
+      // raced the card's own timers: it could be tucked away (its text then reads as empty) or re-placed between them.
+      const snap = await host.evaluate((sels) => {
+        const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; };
+        const spots = [...document.querySelectorAll('.av.is-spot')];
+        return {
+          count: spots.length,
+          cards: spots.map((av) => av.querySelector('.av-tip')).filter((tip) => tip && getComputedStyle(tip).visibility === 'visible')   // not still fading in
+            .map((tip) => ({ text: tip.innerText, box: box(tip) })),
+          avoid: sels.map((s) => [s, box(document.querySelector(s))]),
+        };
+      }, avoidSel);
+      simultaneous = Math.max(simultaneous, snap.count);
+      for (const card of snap.cards) {
+        const text = card.text; assert.match(text, /Overall/); assert.doesNotMatch(text, /Own turns|This song/, 'the TV card is one short stat line');
         assert.ok(text.split('\n').length <= 4, 'compact card: ' + text);
-        const tbox = await tipEl.boundingBox();
-        for (const sel of avoidSel) { const box = await host.locator(sel).boundingBox(); if (box) assert.ok(!intersects(tbox, box), 'card covers ' + sel); }
+        const tbox = card.box;
+        for (const [sel, box] of snap.avoid) if (box) assert.ok(!intersects(tbox, box), 'card covers ' + sel + ': ' + JSON.stringify({ tbox, box }));
         assert.ok(tbox.x >= 0 && tbox.x + tbox.width <= 1920 && tbox.y >= 0);
         seen.add(text.split('\n')[0]);
       }
