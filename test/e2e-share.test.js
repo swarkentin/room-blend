@@ -1,16 +1,17 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // The host page has a collapsed "Share your room" help panel with per-app steps and a copyable invite; guests never see it.
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const PORT = 4912, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4912), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-share-'));
-  const env = Object.assign({}, process.env, { PORT, DATA_DIR: tmp }); delete env.DATABASE_URL;
+  const env = Object.assign({}, process.env, { PORT, SETTLE_DEFAULT_S: '0', DATA_DIR: tmp }); delete env.DATABASE_URL;
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env, stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch(); const errors = [];

@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Browser test for "My music files" when the browser has the File System Access API (Chrome, Edge, Opera).
 // The browser's private file system (OPFS) hands out real directory handles, so showDirectoryPicker is pointed at
 // a folder there. That exercises the real code paths: walking the folder, reading tags from handles, playing from
@@ -12,7 +13,7 @@ const { spawn, execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 const { openSourceSettings, chooseSource } = require('./helpers/source-settings');
 
-const PORT = 4902, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4902), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'condition') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
@@ -34,7 +35,7 @@ const SEED = SONGS.map(([f]) => ({ path: 'Album/' + f, b64: b64(f) }))
   .concat([{ path: 'Album/notes.txt', b64: Buffer.from('not music').toString('base64') }, { path: 'Album/._rock1.mp3', b64: b64('rock1.mp3') }]);
 
 (async () => {
-  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, SPOTIFY_CLIENT_ID: '', DATA_DIR: path.join(os.tmpdir(), 'rb-fsa-data-' + Date.now()) }), stdio: ['ignore', 'ignore', 'inherit'] });
+  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: '', DATA_DIR: path.join(os.tmpdir(), 'rb-fsa-data-' + Date.now()) }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const errors = [];

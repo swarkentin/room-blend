@@ -82,7 +82,8 @@ assert.ok(new Set(tracks.map((t) => (t.title + '|' + t.artist).toLowerCase())).s
 assert.strictEqual(tracks[0].id, 'c0'); assert.strictEqual(tracks[119].title, 'Nocturne Op. 9 No. 2'); ok('original song ids are unchanged');
 
 const solo = (g) => ({ id: g, taste: { [g]: 4 } });
-const modeOf = (a, b) => E.buildQueue([solo(a), solo(b)], { catalog, n: 5, seed: 1 }).mode;
+// A queue's mode is decided by its first slot, so one song is enough to read it (this runs for every genre pair).
+const modeOf = (a, b) => E.buildQueue([solo(a), solo(b)], { catalog, n: 1, seed: 1 }).mode;
 for (const [a, b] of [['rock', 'blues'], ['jazz', 'soul'], ['indie', 'folk'], ['house', 'pop'], ['latin', 'reggae'], ['country', 'americana'], ['hip hop', 'r&b'], ['punk', 'pop punk'], ['reggaeton', 'latin'], ['k-pop', 'dance pop'], ['grunge', 'alternative'], ['techno', 'edm'], ['idm', 'ambient'], ['chillout', 'lo-fi'], ['shoegaze', 'indie'], ['neo soul', 'r&b'], ['dubstep', 'edm'], ['synthwave', 'synth pop'], ['downtempo', 'trip hop'], ['amapiano', 'afrobeats'], ['hyperpop', 'dance pop']]) assert.strictEqual(modeOf(a, b), 'blend', a + ' + ' + b + ' should blend');
 ok('21 neighbouring genre pairs blend');
 for (const [a, b] of [['k-pop', 'classic rock'], ['metal', 'jazz'], ['ambient', 'punk'], ['gospel', 'techno'], ['k-pop', 'americana'], ['bossa nova', 'metal'], ['idm', 'country'], ['hyperpop', 'classical'], ['post-rock', 'reggaeton']]) assert.strictEqual(modeOf(a, b), 'rotate', a + ' + ' + b + ' should rotate');

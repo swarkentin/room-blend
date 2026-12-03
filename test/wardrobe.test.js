@@ -77,7 +77,9 @@ assert.notStrictEqual(forged.guests.get(g.id).look.hat, 'crown'); assert.strictE
 {
   const r = new Room('ACCTS'); const ana = r.addGuest('Ana', ['rock'], { immediate: true, manual: true }, 0);
   let t2 = 1000; const tick = (k) => { for (let i = 0; i < k; i++) { r.tick(t2); t2 += 60000; } };
-  const acct = { presentMs: 50 * 60000, wins: 2, played: 0, look: { hat: 'cap', skin: 'skin4' } };
+  // The saved look names its hair: without it the guest's random starting hair fills in, and a hijab or headwrap (correctly)
+  // takes the cap off, which made this check fail for about one guest id in six.
+  const acct = { presentMs: 50 * 60000, wins: 2, played: 0, look: { hat: 'cap', skin: 'skin4', hair: 'short' } };
   const flush = () => { for (const sv of r.wardrobeSaves()) { acct.presentMs += sv.delta.presentMs; acct.wins += sv.delta.wins; acct.played += sv.delta.played; if (sv.look) acct.look = sv.look; r.savedWardrobe(sv); } };
   tick(6);
   r.linkAccount(ana.id, 'u1', acct);

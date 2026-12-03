@@ -1,18 +1,19 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Host accounts in the browser, against a stand-in auth provider (lib/auth-fake.js, enabled only by ALLOW_FAKE_AUTH=1):
 // sign up, keep a room, find it under "My rooms" on another device, take it over, sign in with Google, and guests never see the host account controls (their only account option is keeping outfit unlocks; see e2e-wardrobe-account).
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const PORT = 4907, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4907), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rb-account-'));
   const start = async (port, extra) => {
-    const env = Object.assign({}, process.env, { PORT: port, DATA_DIR: tmp, AUTH_PROVIDER: 'fake', ALLOW_FAKE_AUTH: '1' }, extra); delete env.DATABASE_URL; if (!extra.AUTH_METHODS) delete env.AUTH_METHODS;
+    const env = Object.assign({}, process.env, { PORT: port, SETTLE_DEFAULT_S: '0', DATA_DIR: tmp, AUTH_PROVIDER: 'fake', ALLOW_FAKE_AUTH: '1' }, extra); delete env.DATABASE_URL; if (!extra.AUTH_METHODS) delete env.AUTH_METHODS;
     const p = spawn('node', ['server.js'], { cwd: __dirname + '/..', env, stdio: ['ignore', 'ignore', 'inherit'] });
     await until(() => new Promise((r) => http.get('http://127.0.0.1:' + port, () => r(true)).on('error', () => r(false))), 8000, 'server up');
     return p;

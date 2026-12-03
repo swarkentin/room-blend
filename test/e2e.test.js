@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // End to end: real server + fake Spotify (accounts, API, web player SDK) + real Chromium, host and two guest phones.
 const http = require('http');
 const assert = require('assert');
@@ -7,7 +8,7 @@ const { chromium } = require('playwright');
 const { openSourceSettings, chooseSource } = require('./helpers/source-settings');
 
 const OWN = process.argv[2] === 'own'; // service has no Spotify app; the host brings their own
-const SP_PORT = 4871, APP_PORT = 4870;
+const SP_PORT = port(4871), APP_PORT = port(4870);
 const APP = 'http://127.0.0.1:' + APP_PORT, SP = 'http://127.0.0.1:' + SP_PORT;
 const log = { plays: [], searches: [], transfers: 0, tops: 0, genreQueries: [], artistQueries: [] };
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
@@ -69,7 +70,7 @@ const until = async (fn, ms = 8000, what = 'condition') => { const t0 = Date.now
 (async () => {
   await new Promise((r) => fake.listen(SP_PORT, '127.0.0.1', r));
   const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, {
-    PORT: APP_PORT, SPOTIFY_CLIENT_ID: OWN ? '' : 'fakeid', DATA_DIR: require('os').tmpdir() + '/rb-e2e-' + Date.now(),
+    PORT: APP_PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: OWN ? '' : 'fakeid', DATA_DIR: require('os').tmpdir() + '/rb-e2e-' + Date.now(),
     SPOTIFY_API_BASE: SP + '/v1', SPOTIFY_ACCOUNTS_BASE: SP, SPOTIFY_SDK_URL: SP + '/spotify-player.js',
     MUSICBRAINZ_SEARCH_DISABLED: '1' }), stdio: ['ignore', 'ignore', 'inherit'] }); // no live Deezer or MusicBrainz: searches here are the room's own, or mocked
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');

@@ -1,4 +1,5 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // Browser tests for the library sources: real audio files picked from a folder, and a fake Subsonic/Navidrome server.
 const http = require('http');
 const fs = require('fs');
@@ -10,7 +11,7 @@ const { spawn, execFileSync } = require('child_process');
 const { chromium } = require('playwright');
 const { openSourceSettings, chooseSource } = require('./helpers/source-settings');
 
-const APP_PORT = 4890, SUB_PORT = 4891, APP = 'http://127.0.0.1:' + APP_PORT;
+const APP_PORT = port(4890), SUB_PORT = port(4891), APP = 'http://127.0.0.1:' + APP_PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 10000, what = 'condition') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 100)); } };
 
@@ -70,7 +71,7 @@ const sub = http.createServer((req, res) => {
 
 (async () => {
   await new Promise((r) => sub.listen(SUB_PORT, '127.0.0.1', r));
-  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SPOTIFY_CLIENT_ID: '', DATA_DIR: path.join(os.tmpdir(), 'rb-src-' + Date.now()) }), stdio: ['ignore', 'ignore', 'inherit'] });
+  const srv = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT: APP_PORT, SETTLE_DEFAULT_S: '0', SPOTIFY_CLIENT_ID: '', DATA_DIR: path.join(os.tmpdir(), 'rb-src-' + Date.now()) }), stdio: ['ignore', 'ignore', 'inherit'] });
   await until(() => new Promise((r) => http.get(APP, () => r(true)).on('error', () => r(false))), 8000, 'server up');
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   const errors = [];
@@ -117,8 +118,10 @@ const sub = http.createServer((req, res) => {
       await until(async () => (await nowTitle()) !== t1, 12000, 'advance on natural end');
       ok('when the file ends, the next song starts by itself: ' + await nowTitle());
       assert.ok(!(await host.textContent('#queue')).includes('Mr. Brightside')); ok('the queue comes only from the host\'s files, not the built-in list');
-      const next = await host.textContent('#queue .qrow:first-child .listen').catch(() => '');
-      ok('"Find it" links are hidden while playing from files: ' + (next === '' ? 'yes' : 'no'));
+      // Read the DOM directly: waiting for a link that should not exist used to sit out Playwright's 30 s timeout.
+      const next = await host.evaluate(() => { const el = document.querySelector('#queue .qrow:first-child .listen'); return el ? el.textContent : ''; });
+      assert.strictEqual(next, '', '"Find it" links should be hidden while playing from files');
+      ok('"Find it" links are hidden while playing from files');
     }
 
 

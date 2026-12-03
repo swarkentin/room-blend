@@ -51,7 +51,7 @@ interface QueueItem {
   room: number;
 }
 
-interface Catalog { version: number; tracks: Track[]; cache: Map<string, any>; keys?: Array<{ artists: Set<string>; song: string }>; }
+interface Catalog { version: number; tracks: Track[]; cache: Map<string, any>; keys?: Array<{ artists: Set<string>; song: string }>; genreIdx?: number[][]; }
 
 interface BuildOptions {
   catalog: Catalog;

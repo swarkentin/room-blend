@@ -19,6 +19,7 @@ permissions:
 jobs:
   unit:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
       - name: Check out repository
@@ -33,15 +34,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Runs every unit/API test file and the type check side by side (one per core); see scripts/run-tests.js.
       - name: Run unit and API checks
         run: npm test
 
   browser:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        # Shards are balanced by each file's measured time (WEIGHTS in scripts/run-tests.js), and each runs three files at a time
+        # on the runner's four cores. Fewer shards also means fewer pulls of the large test-tools image.
+        shard: [1, 2]
     # Keep this image version in sync with the Playwright version in package-lock.json.
     # It includes Chromium and all of its Linux system dependencies.
     container:
@@ -64,4 +69,4 @@ jobs:
         run: npm ci
 
       - name: Run Playwright browser shard
-        run: npm run test:browser:${{ matrix.shard }}
+        run: node scripts/run-tests.js browser --shard ${{ matrix.shard }}/2 --jobs 3

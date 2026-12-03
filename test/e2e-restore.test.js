@@ -1,10 +1,11 @@
 'use strict';
+const { port } = require('./helpers/ports');
 // A server restart with no disk: the host's room comes back (same code, name, settings) and a guest's picks follow them to a new room. Real browsers.
 const http = require('http'), os = require('os'), path = require('path'), fs = require('fs');
 const assert = require('assert');
 const { spawn } = require('child_process');
 const { chromium } = require('playwright');
-const PORT = 4897, APP = 'http://127.0.0.1:' + PORT;
+const PORT = port(4897), APP = 'http://127.0.0.1:' + PORT;
 let passed = 0; const ok = (s) => { passed++; console.log('  ok  ' + s); };
 const until = async (fn, ms = 15000, what = 'x') => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await new Promise((r) => setTimeout(r, 150)); } };
 const getJson = (p) => new Promise((resolve) => http.get(APP + p, (res) => { const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => { let j = null; try { j = JSON.parse(Buffer.concat(c).toString()); } catch (e) { /* none */ } resolve({ status: res.statusCode, json: j }); }); }).on('error', () => resolve({ status: 0, json: null })));
@@ -39,7 +40,7 @@ const readCheckpoint = (page, code) => page.evaluate((code) => new Promise((reso
   const start = async (reuseDir) => {
     const dir = reuseDir || fs.mkdtempSync(path.join(os.tmpdir(), 'rb-restore-'));
     if (!reuseDir) dirs.push(dir);
-    const p = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, DATA_DIR: dir, SESSION_SECRET: 'e2e-restore-secret-0123456789abcdef', LOG_LEVEL: 'silent', MUSICBRAINZ_SEARCH_DISABLED: '1' }), stdio: ['ignore', 'ignore', 'inherit'] });
+    const p = spawn('node', ['server.js'], { cwd: __dirname + '/..', env: Object.assign({}, process.env, { PORT, SETTLE_DEFAULT_S: '0', DATA_DIR: dir, SESSION_SECRET: 'e2e-restore-secret-0123456789abcdef', LOG_LEVEL: 'silent', MUSICBRAINZ_SEARCH_DISABLED: '1' }), stdio: ['ignore', 'ignore', 'inherit'] });
     await until(async () => (await getJson('/healthz')).status === 200, 8000, 'server up');
     return { process: p, dir: dir };
   };
