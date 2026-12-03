@@ -32,7 +32,7 @@
     'night in review': 'recap summary stats history',
     'tuning and request limits': 'blend fairness overlap settle limit',
     'outstanding song requests': 'request limit per guest',
-    'duels': 'fight challenge battle',
+    'duels': 'fight challenge battle finisher finish them fatality combo',
     'fairness so far': 'stats happy share balance',
     'room log': 'history activity events',
     'session notes': 'copy notes export',

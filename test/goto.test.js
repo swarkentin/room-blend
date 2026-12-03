@@ -25,6 +25,7 @@ assert.strictEqual(top('recap'), 'Night in review');
 assert.strictEqual(top('invite'), 'Share your room');
 ok('other words people use find the right place');
 assert.strictEqual(top('duel'), 'Duels');
+assert.strictEqual(top('finisher'), 'Duels', 'the duel finishers lead to the duel settings');
 assert.deepStrictEqual(G.rank(entries, 'duel').map((e) => e.label), ['Duels', 'Allow duels in this room']);
 ok('a whole section ranks above a setting inside it');
 assert.strictEqual(top('request limit'), 'Tuning and request limits');
